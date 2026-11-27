@@ -67,6 +67,23 @@ ComPtr<ID3DBlob> compileFixture()
     return shader;
 }
 
+ComPtr<ID3DBlob> compileWorldTransfer()
+{
+    constexpr char source[] = R"(
+        Texture2D<float3> ResolvedScene : register(t0);
+        float4 main(float4 position : SV_Position) : SV_Target0 {
+            float3 color = ResolvedScene.Load(int3(int2(position.xy), 0)) * 0.4;
+            if (position.x < 64) color = 0.10;
+            if (position.x >= 128) color = position.x < 192 ? 0.50 : 0.85;
+            return float4(color, 0.375);
+        }
+    )";
+    ComPtr<ID3DBlob> shader;
+    checkHr(D3DCompile(source, sizeof(source) - 1, "FixtureWorldTransfer", nullptr, nullptr, "main", "ps_5_0",
+                       D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &shader, nullptr), "compile world transfer fixture");
+    return shader;
+}
+
 std::uint64_t fixtureHash(ID3DBlob* shader)
 {
     // XXMI's FNV-1 mode is used only for the synthetic test shader.
@@ -131,10 +148,14 @@ struct Fixture {
         return result;
     }
 
-    ComPtr<ID3D11RenderTargetView> rtv(ID3D11Texture2D* texture)
+    ComPtr<ID3D11RenderTargetView> rtv(ID3D11Texture2D* texture, DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN)
     {
+        D3D11_RENDER_TARGET_VIEW_DESC desc{};
+        desc.Format = format;
+        desc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
         ComPtr<ID3D11RenderTargetView> result;
-        checkHr(device->CreateRenderTargetView(texture, nullptr, &result), "create fixture RTV");
+        checkHr(device->CreateRenderTargetView(texture, format == DXGI_FORMAT_UNKNOWN ? nullptr : &desc, &result),
+                "create fixture RTV");
         return result;
     }
 
@@ -163,6 +184,9 @@ struct Fixture {
                         decodeSmallFloat(packed >> 22, 5),
                         1.0f
                     };
+                } else if (desc.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS) {
+                    for (unsigned c = 0; c < 4; ++c)
+                        pixel[c] = source[4 * x + c] / 255.0f;
                 } else {
                     const auto* halfs = reinterpret_cast<const std::uint16_t*>(source) + x * 4;
                     for (unsigned c = 0; c < 4; ++c) {
@@ -297,7 +321,7 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
         frame = fixture.readColor(output);
     };
     const auto at = [&](unsigned x, unsigned y, unsigned left = 24, unsigned top = 136) {
-        return frame[((top + y) * Height / 540) * Width + (left + x) * Width / 512];
+        return frame[((top + y) * Height / 640) * Width + (left + x) * Width / 512];
     };
     const auto accent = [&](unsigned x, unsigned y, unsigned left = 24, unsigned top = 136) {
         const Pixel p = at(x, y, left, top);
@@ -305,14 +329,13 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
     };
 
     draw();
-    check(accent(19, 19) && at(150, 180) == Color, "collapsed launcher was not drawn");
+    check(at(19, 19) == Color && at(150, 180) == Color, "closed menu left a launcher");
     draw();
+    check(at(19, 19) == Color, "pointer input opened the closed menu");
     draw();
-    check(at(150, 180)[1] < 0.4f, "clicking the launcher did not open the menu");
+    check(at(150, 180)[1] < 0.4f, "shortcut action did not open the menu");
     check(accent(280, 69) && !accent(280, 109), "switch defaults are incorrect");
-    draw();
-    check(accent(280, 69), "a held click toggled another control");
-    draw();
+    check(at(19, 19)[3] == Color[3], "menu draw changed scene alpha");
     draw();
     check(!accent(280, 69), "form shading switch did not turn off");
     draw();
@@ -333,17 +356,21 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
     check(accent(220, 262), "grazing slider did not respond");
     draw();
     draw();
-    for (unsigned y : {166u, 214u, 262u})
+    check(!accent(100, 347), "saturation slider did not reach zero");
+    draw();
+    check(accent(235, 347), "saturation slider did not follow the pointer");
+    draw();
+    draw();
+    check(accent(260, 395), "contrast slider did not respond");
+    draw();
+    draw();
+    for (unsigned y : {166u, 214u, 262u, 347u, 395u})
         check(accent(140, y) && !accent(220, y), "reset did not restore slider defaults");
     draw();
     draw();
-    check(at(150, 180) == Color && accent(19, 19), "close did not return to the launcher");
-    check(at(19, 19)[3] == Color[3], "menu draw changed scene alpha");
+    check(at(19, 19) == Color && at(150, 180) == Color, "shortcut action did not hide the entire menu");
     draw();
-    check(at(150, 180)[1] < 0.4f, "shortcut action did not open the menu with the cursor hidden");
-    draw();
-    check(at(19, 19) == Color && at(150, 180) == Color,
-          "shortcut action did not hide the menu with the cursor hidden");
+    check(at(150, 180)[1] < 0.4f, "shortcut action did not reopen the menu");
     draw();
     draw();
     draw();
@@ -352,20 +379,128 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
     check(accent(280, 69, 78, 162), "panel position did not hold after release");
     draw();
     draw();
-    check(accent(280, 69, 176, 198), "panel went past the window edge");
+    check(accent(280, 69, 176, 172), "panel went past the window edge");
     draw();
     draw();
-    check(!accent(280, 69, 176, 198) && !accent(280, 109, 176, 198),
+    check(!accent(280, 69, 176, 172) && !accent(280, 109, 176, 172),
           "switch hit boxes did not follow the moved panel");
-    std::cout << "XXMI WARP menu passed clicks, sliders, reset, title drag, bounds and shortcut actions.\n";
+    std::cout << "XXMI WARP menu passed shortcut actions, color controls, reset, title drag and bounds.\n";
+}
+
+void checkWorldColor(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader* hud, bool srgb)
+{
+    const auto code = compileWorldTransfer();
+    ComPtr<ID3D11PixelShader> transfer;
+    checkHr(fixture.device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &transfer),
+            "create world transfer PS");
+    const auto output = fixture.texture(DXGI_FORMAT_R8G8B8A8_TYPELESS, D3D11_BIND_RENDER_TARGET);
+    const auto target = fixture.rtv(output.Get(),
+        srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM);
+    const auto depth = fixture.texture(DXGI_FORMAT_D24_UNORM_S8_UINT, D3D11_BIND_DEPTH_STENCIL);
+    ComPtr<ID3D11DepthStencilView> depthView;
+    checkHr(fixture.device->CreateDepthStencilView(depth.Get(), nullptr, &depthView), "create transfer depth");
+    const auto scene = fixture.texture(DXGI_FORMAT_R11G11B10_FLOAT,
+        D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
+    const auto sceneView = fixture.srv(scene.Get(), DXGI_FORMAT_R11G11B10_FLOAT);
+    const auto sceneTarget = fixture.rtv(scene.Get());
+    const std::uint16_t indices[] = {0, 1, 2, 2, 2, 2};
+    D3D11_BUFFER_DESC indexDesc{};
+    indexDesc.ByteWidth = sizeof(indices);
+    indexDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA indexData{indices, 0, 0};
+    ComPtr<ID3D11Buffer> ib;
+    checkHr(fixture.device->CreateBuffer(&indexDesc, &indexData, &ib), "create transfer index buffer");
+
+    auto* context = fixture.context.Get();
+    context->ClearRenderTargetView(sceneTarget.Get(), PackedColor.data());
+    context->ClearRenderTargetView(target.Get(), Pixel{0, 0, 0, 1}.data());
+    auto* rtv = target.Get();
+    auto* srv = sceneView.Get();
+    context->OMSetRenderTargets(1, &rtv, depthView.Get());
+    context->PSSetShaderResources(0, 1, &srv);
+    context->PSSetShaderResources(2, 1, &srv);
+    context->PSSetShaderResources(119, 1, &srv);
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->IASetIndexBuffer(ib.Get(), DXGI_FORMAT_R16_UINT, 0);
+    context->VSSetShader(vs, nullptr, 0);
+    const D3D11_VIEWPORT viewport{8, 8, Width - 16, Height - 16, 0, 1};
+    const auto drawWorld = [&] {
+        context->ClearDepthStencilView(depthView.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+        context->PSSetShader(transfer.Get(), nullptr, 0);
+        context->RSSetViewports(1, &viewport);
+        context->DrawIndexed(6, 0, 0);
+
+        ComPtr<ID3D11ShaderResourceView> slot;
+        ComPtr<ID3D11RenderTargetView> restoredTarget;
+        ComPtr<ID3D11DepthStencilView> restoredDepth;
+        D3D11_VIEWPORT restoredViewport{};
+        UINT count = 1;
+        context->PSGetShaderResources(119, 1, &slot);
+        context->OMGetRenderTargets(1, &restoredTarget, &restoredDepth);
+        context->RSGetViewports(&count, &restoredViewport);
+        check(slot.Get() == srv && restoredTarget.Get() == rtv && restoredDepth.Get() == depthView.Get() &&
+              count == 1 && restoredViewport.TopLeftX == 8 && restoredViewport.Width == Width - 16,
+              "world grade did not restore native bindings");
+        return fixture.readColor(output.Get());
+    };
+    const auto drawHud = [&] {
+        context->ClearDepthStencilView(depthView.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+        context->PSSetShader(hud, nullptr, 0);
+        const D3D11_VIEWPORT hudViewport{8, 8, 16, 16, 0, 1};
+        context->RSSetViewports(1, &hudViewport);
+        context->Draw(3, 0);
+    };
+    const auto close = [](float a, float b) { return std::abs(a - b) <= 1.1f / 255; };
+    const unsigned shadow = 40 * Width + 32;
+    const unsigned chroma = 40 * Width + 100;
+    const unsigned middle = 40 * Width + 160;
+    const unsigned highlight = 40 * Width + 210;
+    const auto neutral = drawWorld();
+    check(neutral[chroma][2] > neutral[chroma][1] && neutral[chroma][1] > neutral[chroma][0] &&
+          close(neutral[chroma][3], 0.375f), "native color fixture is incorrect");
+
+    drawHud();
+    const auto grayscale = drawWorld();
+    const auto& base = neutral[chroma];
+    const float luma = base[0] * 0.2126f + base[1] * 0.7152f + base[2] * 0.0722f;
+    for (unsigned c = 0; c < 3; ++c)
+        check(close(grayscale[chroma][c], luma), "zero saturation failed to produce display-space luminance");
+    check(grayscale[highlight] == neutral[highlight] && grayscale[chroma][3] == base[3],
+          "saturation changed a gray or alpha");
+    check(drawWorld() == neutral, "world grade ran twice in one frame");
+
+    drawHud();
+    const auto contrast = drawWorld();
+    for (unsigned p : {shadow, middle, highlight}) {
+        const float x = neutral[p][0];
+        const float expected = x * x / (x * x + (1 - x) * (1 - x));
+        check(close(contrast[p][0], expected), "contrast curve or sRGB conversion is incorrect");
+    }
+    check(contrast[shadow][0] < neutral[shadow][0] && contrast[highlight][0] > neutral[highlight][0] &&
+          contrast[0] == neutral[0] && contrast[chroma][3] == base[3],
+          "contrast changed alpha or pixels outside the native viewport");
+    drawHud();
+    const auto composited = fixture.readColor(output.Get());
+    check(composited[16 * Width + 16][1] == 1 && composited[16 * Width + 16][2] == 1 &&
+          composited[chroma] == contrast[chroma], "HUD was color graded or world grade did not persist behind it");
+    const auto combined = drawWorld();
+    for (unsigned c = 0; c < 3; ++c) {
+        const float expected = 0.25f + 0.5f * std::clamp(2 * base[c] - luma, 0.0f, 1.0f);
+        check(close(combined[chroma][c], expected), "saturation and contrast did not combine");
+    }
+    drawHud();
+    check(drawWorld() == neutral, "Shading View was color graded");
+    std::cout << "XXMI WARP color passed neutral, saturation, contrast, HUD, alpha and Shading View ("
+              << (srgb ? "sRGB" : "UNORM") << ").\n";
 }
 
 int main(int argc, char** argv) try
 {
     const auto taa = compileFixture();
     const std::string mode = argc > 2 ? argv[2] : "native";
-    if (mode == "hash") {
-        std::cout << std::hex << std::setw(16) << std::setfill('0') << fixtureHash(taa.Get()) << '\n';
+    if (mode == "hash" || mode == "color-hash") {
+        const auto shader = mode == "color-hash" ? compileWorldTransfer() : taa;
+        std::cout << std::hex << std::setw(16) << std::setfill('0') << fixtureHash(shader.Get()) << '\n';
         return 0;
     }
     Fixture fixture(mode != "native");
@@ -378,6 +513,10 @@ int main(int argc, char** argv) try
             "create fullscreen VS");
     checkHr(fixture.device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &ps),
             "create PS");
+    if (mode == "color-unorm" || mode == "color-srgb") {
+        checkWorldColor(fixture, vs.Get(), ps.Get(), mode == "color-srgb");
+        return 0;
+    }
 
     const auto depthData = testDepth();
     constexpr auto SRV = D3D11_BIND_SHADER_RESOURCE;

@@ -57,6 +57,45 @@ hunting = 0
         }
     }
 
+    $colorHash = & "./$exeName" 'Mods/ZZZ_FormShading' color-hash
+    if ($LASTEXITCODE -or $colorHash -cnotmatch '^[0-9a-f]{16}$') { throw "Failed to hash world transfer fixture." }
+    $colorIni = $source.Replace('1da80a4543267137', $colorHash).Replace('$enabled = 1', '$enabled = 0')
+    if ($colorIni -ceq $source) { throw "Expected world transfer hook is missing." }
+    $colorIni += @"
+
+[Constants]
+global `$color_fixture_step = 0
+
+[ShaderOverrideColorFixtureSettings]
+hash = $fixtureHash
+post run = CommandListColorFixtureSettings
+"@
+    $colorIni += @'
+
+[CommandListColorFixtureSettings]
+$color_fixture_step = $color_fixture_step + 1
+$color_applied = 0
+if $color_fixture_step == 1
+    $saturation = 0
+elif $color_fixture_step == 2
+    $saturation = 1
+    $contrast = 2
+elif $color_fixture_step == 3
+    $saturation = 2
+    $contrast = 0.5
+else
+    $shading_view = 1
+endif
+'@
+    Set-Content $iniPath -Value $colorIni -Encoding ascii
+    foreach ($mode in 'color-unorm', 'color-srgb') {
+        & "./$exeName" 'Mods/ZZZ_FormShading' $mode
+        if ($LASTEXITCODE) {
+            Get-Content 'd3d11_log.txt' -Tail 220
+            throw "XXMI color fixture failed in $mode mode."
+        }
+    }
+
     # Drive the same hit tests and renderer as the live menu with deterministic pointer input.
     $menuIni = $source.Replace('o0 = set_viewport no_view_cache bb', 'o0 = set_viewport ref ResourceTestTarget')
     $menuIni += @"
@@ -75,29 +114,29 @@ post run = CommandListMenuFixture
 [CommandListMenuFixture]
 ResourceTestTarget = ref o0
 $menu_scale_x = 1 / 512
-$menu_scale_y = 1 / 540
+$menu_scale_y = 1 / 640
 '@
     $steps = @(
-        @(-1, -1, 1), @(-1, -1, 0),
-        @(60, 20, 1), @(150, 68, 1), @(150, 68, 0),
+        @(-1, -1, 0), @(60, 20, 1), @(-1, -1, 0, 1),
         @(150, 68, 1), @(150, 68, 0),
         @(150, 108, 1), @(150, 108, 0),
         @(18, 166, 1), @(260, 166, 1), @(340, 166, 1), @(340, 166, 0),
         @(93, 214, 1), @(93, 214, 0),
         @(243, 262, 1), @(243, 262, 0),
-        @(70, 306, 1), @(70, 306, 0), @(306, 23, 1),
-        @(-1, -1, 0, 1, 1), @(-1, -1, 0, 1, 1), @(-1, -1, 0, 1, 1),
+        @(18, 347, 1), @(270, 347, 1), @(270, 347, 0),
+        @(300, 395, 1), @(300, 395, 0),
+        @(70, 437, 1), @(70, 437, 0),
+        @(60, 20, 0, 1), @(-1, -1, 0, 1), @(-1, -1, 0),
         @(120, 24, 1), @(174, 50, 1), @(174, 50, 0),
-        @(174, 50, 1), @(430, 439, 1), @(430, 439, 0), @(302, 130, 1)
+        @(174, 50, 1), @(430, 439, 1), @(430, 439, 0), @(302, 106, 1)
     )
     $menuIni += "`n"
     for ($index = 0; $index -lt $steps.Count; $index++) {
-        $testX, $testY, $testDown, $hideCursor, $toggleMenu = $steps[$index]
+        $testX, $testY, $testDown, $toggleMenu = $steps[$index]
         $menuIni += ('{0} $menu_fixture_step == {1}' -f $(if ($index -eq 0) { 'if' } else { 'elif' }), $index) + "`n"
         $menuIni += ('    $pointer_x = {0}' -f ($testX + 24)) + "`n"
         $menuIni += ('    $pointer_y = {0}' -f ($testY + 136)) + "`n"
         $menuIni += ('    $mouse_down = {0}' -f $testDown) + "`n"
-        $menuIni += ('    $menu_has_cursor = {0}' -f [int](-not $hideCursor)) + "`n"
         if ($toggleMenu) { $menuIni += "    run = CommandListToggleMenu`n" }
     }
     $menuIni += @'
@@ -110,7 +149,7 @@ $menu_fixture_step = $menu_fixture_step + 1
     & "./$exeName" 'Mods/ZZZ_FormShading' menu
     $menuLog = Get-Content 'd3d11_log.txt' -Raw
     if ($LASTEXITCODE -or $menuLog -match 'Unrecognised entry|Error compiling custom shader|Failed to load custom texture|WARNING: UNABLE TO PARSE KEY BINDING' -or
-        $menuLog -notmatch '(?im)^\s+key=VK_LBUTTON\s*$' -or $menuLog -notmatch '(?im)^\s+key=VK_MENU\s*$' -or
+        $menuLog -notmatch '(?im)^\s+key=VK_LBUTTON\s*$' -or $menuLog -match '(?im)^\s+key=(VK_MENU|alt)\s*$' -or
         $menuLog -notmatch '(?im)^\s+key=ctrl alt VK_OEM_COMMA\s*$') {
         Get-Content 'd3d11_log.txt' -Tail 330
         throw 'XXMI menu fixture failed.'

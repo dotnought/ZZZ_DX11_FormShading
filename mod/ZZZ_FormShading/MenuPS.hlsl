@@ -25,12 +25,6 @@ float Circle(float2 pixel, float2 center, float radius)
     return 1.0 - smoothstep(radius - 0.65, radius + 0.65, length(pixel - center));
 }
 
-float Line(float2 p, float2 a, float2 b)
-{
-    const float2 delta = b - a;
-    return Circle(p, a + delta * saturate(dot(p - a, delta) / dot(delta, delta)), 1.1);
-}
-
 float TextMask(float2 p)
 {
     const float2 texel = p * 2.0 - 0.5;
@@ -50,7 +44,7 @@ float NumberMask(float2 p, float top, float value)
     const uint place = (uint)(local.x / 11);
     const uint number = (uint)round(value * 100);
     const uint digits[4] = {number / 100, 10, (number / 10) % 10, number % 10};
-    return TextMask(float2(local.x - 11 * place + 11 * digits[place], 386 + local.y));
+    return TextMask(float2(local.x - 11 * place + 11 * digits[place], 476 + local.y));
 }
 
 float3 Switch(float3 color, float2 p, float2 mouse, float top, bool enabled)
@@ -81,35 +75,24 @@ float4 main(MenuVertex input) : SV_Target0
     const float2 mouse = IniParams[250].zw;
     const float4 settings = IniParams[251];
     const float3 sliders = clamp(IniParams[252].xyz, 0.0, 2.0);
-    if (settings.w < 0.5)
-    {
-        const float2 end = float2(174, 38);
-        float3 color = InBox(mouse, 0, end) ? Raised : Panel;
-        color = lerp(Border, color, Box(p, 1, end - 1, 8));
-        color = lerp(color, Accent, Circle(p, float2(19, 19), 5));
-        color = lerp(color, Ink, TextMask(p + float2(0, 342)));
-        color = lerp(color, Ink, max(Line(p, float2(152, 16), float2(156, 20)),
-                                     Line(p, float2(156, 20), float2(160, 16))));
-        return float4(color, Box(p, 0, end, 9) * 0.98);
-    }
+    const float2 colorSliders = clamp(IniParams[254].xy, 0.0, 2.0);
+    const float dragging = IniParams[252].w;
 
-    float3 color = lerp(Border, Panel, Box(p, 1, float2(335, 341), 9));
-    const bool closeHover = InBox(mouse, float2(294, 9), float2(322, 37));
-    const bool titleActive = IniParams[252].w == 4 || (!closeHover && InBox(mouse, 0, float2(336, 46)));
+    float3 color = lerp(Border, Panel, Box(p, 1, float2(335, 467), 9));
+    const bool titleActive = dragging == 6 || InBox(mouse, 0, float2(336, 46));
     if (titleActive)
         color = lerp(color, Raised, Box(p, 1, float2(335, 46), 9));
-    color = lerp(color, closeHover ? Border : Raised, Box(p, float2(294, 9), float2(322, 37), 6));
-    color = lerp(color, Ink, max(Line(p, float2(304, 19), float2(312, 27)),
-                                 Line(p, float2(312, 19), float2(304, 27))));
     color = Switch(color, p, mouse, 52, settings.x > 0.5);
     color = Switch(color, p, mouse, 92, settings.y > 0.5);
-    color = Slider(color, p, mouse, 166, sliders.x, IniParams[252].w == 1);
-    color = Slider(color, p, mouse, 214, sliders.y, IniParams[252].w == 2);
-    color = Slider(color, p, mouse, 262, sliders.z, IniParams[252].w == 3);
+    color = Slider(color, p, mouse, 166, sliders.x, dragging == 1);
+    color = Slider(color, p, mouse, 214, sliders.y, dragging == 2);
+    color = Slider(color, p, mouse, 262, sliders.z, dragging == 3);
+    color = Slider(color, p, mouse, 347, colorSliders.x, dragging == 4);
+    color = Slider(color, p, mouse, 395, colorSliders.y, dragging == 5);
     color = lerp(color, Border, Box(p, float2(18, 280), float2(318, 281), 0));
-    const float2 resetLow = float2(14, 293);
-    const float2 resetHigh = float2(138, 327);
+    const float2 resetLow = float2(14, 420);
+    const float2 resetHigh = float2(138, 454);
     color = lerp(color, InBox(mouse, resetLow, resetHigh) ? Border : Raised, Box(p, resetLow, resetHigh, 7));
     color = lerp(color, Ink, TextMask(p));
-    return float4(color, Box(p, 0, float2(336, 342), 10) * 0.98);
+    return float4(color, Box(p, 0, float2(336, 468), 10) * 0.98);
 }

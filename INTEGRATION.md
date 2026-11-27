@@ -37,6 +37,20 @@ XXMI saves and restores the overridden shader stages, blend, rasterizer, depth-s
 
 The mod submits the original TAA draw with a temporary shaded input while the game owns its history, mask and transfer. Performing the pass at scene resolution also keeps it independent of the display width and UI render targets. The Windows fixture reproduces the live packed-HDR formats and exercises one draw, grayscale preview, disabled mode, missing depth, the old color format, and an unmatched shader.
 
+## World color
+
+Draw 1535 uses PS `1da80a4543267137` and six indices. Its input is the packed
+TAA resolve. The grade runs after that draw, using the native viewport and
+a private copy of its RGBA8 output. It samples the stored display RGB
+through a UNORM view. On an sRGB render target it converts the graded RGB
+to linear before the target encodes it. The pass writes RGB only. The
+following HUD draws use the game's original bindings.
+
+Saturation uses display-space luma. Positive contrast uses a smooth curve
+with fixed black and white endpoints. Neutral controls skip the copy and
+the draw entirely. Shading View bypasses the grade. The color pass runs
+once per frame and leaves TAA input and history outside its scope.
+
 ## Optional diagnostics
 
 The opt-in trace in `diagnostic/` records the native draw sequence,

@@ -1,6 +1,6 @@
 # ZZZ DX11 Form Shading
 
-A native DirectX 11, INI and HLSL mod for Zenless Zone Zero. It reconstructs surface orientation from scene depth and adds soft directional and grazing-angle shading across visible geometry. Shading View displays the same shading factor in grayscale. The shader has no contact ambient occlusion pass.
+A native DirectX 11, INI and HLSL mod for Zenless Zone Zero. It reconstructs surface orientation from scene depth and adds soft directional and grazing-angle shading across visible geometry. Shading View displays the same shading factor in grayscale. Saturation and contrast adjust the rendered world before the game draws its HUD.
 
 ## Install
 
@@ -8,10 +8,8 @@ Extract the ZIP so that `FormShading.ini` is in `ZZMI/Mods/ZZZ_FormShading/`. La
 
 ## In-game menu
 
-Press **Ctrl+Alt+Comma** to open or close the panel. Show the game's cursor
-(hold **Left Alt** with the default controls) to use the controls or move
-the panel by its title bar. You can also open it from the **Form Shading**
-launcher when the cursor is visible.
+Press **Ctrl+Alt+Comma** to open or close the panel. Use the game's cursor
+to adjust the controls or drag the title bar.
 
 | Control | Effect |
 | --- | --- |
@@ -20,16 +18,27 @@ launcher when the cursor is visible.
 | Intensity | Scales the overall effect. |
 | Directional light | Controls the strength of the directional gradient. |
 | Grazing angle | Controls darkening as surfaces turn away from the camera. |
-| Reset sliders | Restores all three strengths to 1.00. |
+| Saturation | Controls color intensity. At 0.00 the scene is grayscale. |
+| Contrast | Controls the difference between shadows and highlights. |
+| Reset sliders | Restores all five sliders to 1.00. |
 
-Click or drag a slider to set it between 0.00 and 2.00. ZZMI saves your
-settings and panel position. Give the game's TAA history a moment to settle when switching
-modes. Press F10 after replacing an older copy. To uninstall, remove the mod
-folder.
+Click or drag a slider to set it between 0.00 and 2.00. Both color sliders
+are neutral at 1.00 and work independently of form shading. Shading View
+temporarily bypasses color adjustments. ZZMI saves your settings and panel
+position. Give the game's TAA history a moment to settle when switching
+shading modes. Press F10 after replacing an older copy. To uninstall,
+remove the mod folder.
 
 ## Verification
 
-The Windows workflow compiles both shipped shaders as Shader Model 5.0 and renders them on D3D11 WARP. It exercises the same install INI against the released XXMI DLL, using a synthetic draw with the TAA resource bindings and packed HDR format observed in the live DX11 capture. Test-only substitutions select the fixture shader hash and configuration. The menu fixture drives click and drag through the shipped command lists and checks the rendered switches and sliders. Packaging follows the tests in the same workflow.
+The Windows workflow compiles the shaders as Shader Model 5.0 and renders
+them on D3D11 WARP. It exercises the shipped INI against the released
+XXMI DLL, with synthetic draws for the packed-HDR TAA resolve and the
+subsequent indexed world transfer. The color fixture checks the output
+with UNORM and sRGB views, including a HUD draw that follows the graded
+world. The menu fixture drives click and drag through the shipped
+command lists and checks the rendered switches and sliders. Packaging
+follows the tests in the same workflow.
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
