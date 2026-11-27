@@ -85,20 +85,24 @@ $menu_scale_y = 1 / 540
         @(18, 166, 1), @(260, 166, 1), @(340, 166, 1), @(340, 166, 0),
         @(93, 214, 1), @(93, 214, 0),
         @(243, 262, 1), @(243, 262, 0),
-        @(70, 306, 1), @(70, 306, 0), @(306, 23, 1)
+        @(70, 306, 1), @(70, 306, 0), @(306, 23, 1),
+        @(-1, -1, 0, 1, 1), @(-1, -1, 0, 1, 1), @(-1, -1, 0, 1, 1),
+        @(120, 24, 1), @(174, 50, 1), @(174, 50, 0),
+        @(174, 50, 1), @(430, 439, 1), @(430, 439, 0), @(302, 130, 1)
     )
     $menuIni += "`n"
     for ($index = 0; $index -lt $steps.Count; $index++) {
-        $testX, $testY, $testDown = $steps[$index]
+        $testX, $testY, $testDown, $hideCursor, $toggleMenu = $steps[$index]
         $menuIni += ('{0} $menu_fixture_step == {1}' -f $(if ($index -eq 0) { 'if' } else { 'elif' }), $index) + "`n"
-        $menuIni += ('    $menu_x = {0}' -f $testX) + "`n"
-        $menuIni += ('    $menu_y = {0}' -f $testY) + "`n"
+        $menuIni += ('    $pointer_x = {0}' -f ($testX + 24)) + "`n"
+        $menuIni += ('    $pointer_y = {0}' -f ($testY + 136)) + "`n"
         $menuIni += ('    $mouse_down = {0}' -f $testDown) + "`n"
+        $menuIni += ('    $menu_has_cursor = {0}' -f [int](-not $hideCursor)) + "`n"
+        if ($toggleMenu) { $menuIni += "    run = CommandListToggleMenu`n" }
     }
     $menuIni += @'
 endif
-run = CommandListMenuInput
-run = CustomShaderMenu
+run = CommandListMenuFrame
 $mouse_was_down = $mouse_down
 $menu_fixture_step = $menu_fixture_step + 1
 '@
@@ -106,7 +110,8 @@ $menu_fixture_step = $menu_fixture_step + 1
     & "./$exeName" 'Mods/ZZZ_FormShading' menu
     $menuLog = Get-Content 'd3d11_log.txt' -Raw
     if ($LASTEXITCODE -or $menuLog -match 'Unrecognised entry|Error compiling custom shader|Failed to load custom texture|WARNING: UNABLE TO PARSE KEY BINDING' -or
-        $menuLog -notmatch '(?im)^\s+key=VK_LBUTTON\s*$' -or $menuLog -notmatch '(?im)^\s+key=VK_MENU\s*$') {
+        $menuLog -notmatch '(?im)^\s+key=VK_LBUTTON\s*$' -or $menuLog -notmatch '(?im)^\s+key=VK_MENU\s*$' -or
+        $menuLog -notmatch '(?im)^\s+key=ctrl alt VK_OEM_COMMA\s*$') {
         Get-Content 'd3d11_log.txt' -Tail 330
         throw 'XXMI menu fixture failed.'
     }

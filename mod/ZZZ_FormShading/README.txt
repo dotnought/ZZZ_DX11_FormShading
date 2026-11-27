@@ -4,10 +4,13 @@ Extract ZZZ_FormShading into your ZZMI Mods folder. Launch ZZZ in DirectX 11
 with Temporal Anti-Aliasing (TAA) enabled. Requires ZZMI with XXMI 1.3.3 or
 later. Use stock TAA for the first comparison.
 
-Show the game's cursor (hold Left Alt with the default controls) and click
-Form Shading on the left. Use the switches for Form Shading and Shading
-View. Drag the Intensity, Directional light, and Grazing angle sliders
-between 0.00 and 2.00. Reset sliders restores 1.00. ZZMI saves your settings.
+Press Ctrl+Alt+Comma to open or close the panel. Show the game's cursor
+(hold Left Alt with the default controls) to drag the title bar or use
+the controls. You can also open the panel from the Form Shading launcher
+while the cursor is visible.
+
+Drag Intensity, Directional light, and Grazing angle from 0.00 to 2.00.
+Reset sliders restores 1.00. ZZMI saves your settings and panel position.
 
 The mod starts enabled with Shading View off. Allow the game's TAA history
 a moment to settle after changing modes. Press F10 in game after replacing

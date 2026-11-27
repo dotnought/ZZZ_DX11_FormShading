@@ -95,6 +95,9 @@ float4 main(MenuVertex input) : SV_Target0
 
     float3 color = lerp(Border, Panel, Box(p, 1, float2(335, 341), 9));
     const bool closeHover = InBox(mouse, float2(294, 9), float2(322, 37));
+    const bool titleActive = IniParams[252].w == 4 || (!closeHover && InBox(mouse, 0, float2(336, 46)));
+    if (titleActive)
+        color = lerp(color, Raised, Box(p, 1, float2(335, 46), 9));
     color = lerp(color, closeHover ? Border : Raised, Box(p, float2(294, 9), float2(322, 37), 6));
     color = lerp(color, Ink, max(Line(p, float2(304, 19), float2(312, 27)),
                                  Line(p, float2(312, 19), float2(304, 27))));

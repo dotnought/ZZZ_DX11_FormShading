@@ -296,11 +296,11 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
         fixture.context->Draw(3, 0);
         frame = fixture.readColor(output);
     };
-    const auto at = [&](unsigned x, unsigned y) {
-        return frame[((136 + y) * Height / 540) * Width + (24 + x) * Width / 512];
+    const auto at = [&](unsigned x, unsigned y, unsigned left = 24, unsigned top = 136) {
+        return frame[((top + y) * Height / 540) * Width + (left + x) * Width / 512];
     };
-    const auto accent = [&](unsigned x, unsigned y) {
-        const Pixel p = at(x, y);
+    const auto accent = [&](unsigned x, unsigned y, unsigned left = 24, unsigned top = 136) {
+        const Pixel p = at(x, y, left, top);
         return p[1] > 0.62f && p[1] - p[0] > 0.25f && p[2] < 0.9f;
     };
 
@@ -339,7 +339,25 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
     draw();
     check(at(150, 180) == Color && accent(19, 19), "close did not return to the launcher");
     check(at(19, 19)[3] == Color[3], "menu draw changed scene alpha");
-    std::cout << "XXMI WARP menu passed clicks, live drags, clamping, reset and close.\n";
+    draw();
+    check(at(150, 180)[1] < 0.4f, "shortcut action did not open the menu with the cursor hidden");
+    draw();
+    check(at(19, 19) == Color && at(150, 180) == Color,
+          "shortcut action did not hide the menu with the cursor hidden");
+    draw();
+    draw();
+    draw();
+    check(at(10, 60) == Color && accent(280, 69, 78, 162), "drag did not move the title bar and panel together");
+    draw();
+    check(accent(280, 69, 78, 162), "panel position did not hold after release");
+    draw();
+    draw();
+    check(accent(280, 69, 176, 198), "panel went past the window edge");
+    draw();
+    draw();
+    check(!accent(280, 69, 176, 198) && !accent(280, 109, 176, 198),
+          "switch hit boxes did not follow the moved panel");
+    std::cout << "XXMI WARP menu passed clicks, sliders, reset, title drag, bounds and shortcut actions.\n";
 }
 
 int main(int argc, char** argv) try

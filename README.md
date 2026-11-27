@@ -8,8 +8,10 @@ Extract the ZIP so that `FormShading.ini` is in `ZZMI/Mods/ZZZ_FormShading/`. La
 
 ## In-game menu
 
-Show the game's cursor (hold **Left Alt** with the default controls), then
-click **Form Shading** on the left side of the screen.
+Press **Ctrl+Alt+Comma** to open or close the panel. Show the game's cursor
+(hold **Left Alt** with the default controls) to use the controls or move
+the panel by its title bar. You can also open it from the **Form Shading**
+launcher when the cursor is visible.
 
 | Control | Effect |
 | --- | --- |
@@ -20,8 +22,8 @@ click **Form Shading** on the left side of the screen.
 | Grazing angle | Controls darkening as surfaces turn away from the camera. |
 | Reset sliders | Restores all three strengths to 1.00. |
 
-Click or drag a slider to set it between 0.00 and 2.00. Settings are saved
-through ZZMI. Give the game's TAA history a moment to settle when switching
+Click or drag a slider to set it between 0.00 and 2.00. ZZMI saves your
+settings and panel position. Give the game's TAA history a moment to settle when switching
 modes. Press F10 after replacing an older copy. To uninstall, remove the mod
 folder.
 
