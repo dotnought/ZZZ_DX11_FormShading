@@ -21,6 +21,7 @@ constexpr unsigned Width = 256;
 constexpr unsigned Height = 192;
 using Pixel = std::array<float, 4>;
 constexpr Pixel Color{0.5f, 1.0f, 2.0f, 0.375f};
+constexpr Pixel PackedColor{0.5f, 1.0f, 2.0f, 1.0f};
 
 void check(bool condition, const char* message)
 {
@@ -74,6 +75,15 @@ std::uint64_t fixtureHash(ID3DBlob* shader)
     for (std::size_t i = 0; i < shader->GetBufferSize(); ++i)
         hash = (hash * 0x100000001b3ull) ^ bytes[i];
     return hash;
+}
+
+float decodeSmallFloat(unsigned bits, unsigned fractionBits)
+{
+    const unsigned fractionMask = (1u << fractionBits) - 1u;
+    const int exponent = static_cast<int>((bits >> fractionBits) & 31);
+    check(exponent < 31, "encountered invalid floating-point color");
+    const float mantissa = std::ldexp(static_cast<float>(bits & fractionMask), -static_cast<int>(fractionBits));
+    return exponent == 0 ? std::ldexp(mantissa, -14) : std::ldexp(1.0f + mantissa, exponent - 15);
 }
 
 struct Fixture {
@@ -142,17 +152,23 @@ struct Fixture {
         checkHr(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapping), "read rendered pixels");
         std::vector<Pixel> result(Width * Height);
         for (unsigned row = 0; row < Height; ++row) {
-            const auto* source = reinterpret_cast<const std::uint16_t*>(
-                static_cast<const std::uint8_t*>(mapping.pData) + row * mapping.RowPitch);
+            const auto* source = static_cast<const std::uint8_t*>(mapping.pData) + row * mapping.RowPitch;
             for (unsigned x = 0; x < Width; ++x) {
-                for (unsigned c = 0; c < 4; ++c) {
-                    const unsigned half = source[x * 4 + c];
-                    const int exponent = (half >> 10) & 31;
-                    const float mantissa = (half & 1023) / 1024.0f;
-                    check(exponent < 31, "encountered invalid half-float color");
-                    const float value = exponent == 0 ? std::ldexp(mantissa, -14)
-                                                      : std::ldexp(1.0f + mantissa, exponent - 15);
-                    result[row * Width + x][c] = (half & 0x8000) ? -value : value;
+                auto& pixel = result[row * Width + x];
+                if (desc.Format == DXGI_FORMAT_R11G11B10_FLOAT) {
+                    const unsigned packed = reinterpret_cast<const std::uint32_t*>(source)[x];
+                    pixel = {
+                        decodeSmallFloat(packed, 6),
+                        decodeSmallFloat(packed >> 11, 6),
+                        decodeSmallFloat(packed >> 22, 5),
+                        1.0f
+                    };
+                } else {
+                    const auto* halfs = reinterpret_cast<const std::uint16_t*>(source) + x * 4;
+                    for (unsigned c = 0; c < 4; ++c) {
+                        const unsigned bits = halfs[c];
+                        pixel[c] = (bits & 0x8000u ? -1.0f : 1.0f) * decodeSmallFloat(bits, 10);
+                    }
                 }
             }
         }
@@ -252,7 +268,7 @@ ComPtr<ID3D11ShaderResourceView> params(Fixture& fixture, const Pixel& value)
     return result;
 }
 
-void checkForm(const std::vector<Pixel>& image)
+void checkForm(const std::vector<Pixel>& image, const Pixel& sourceColor)
 {
     const auto shade = [&](unsigned x, unsigned y) { return image[y * Width + x][1]; };
     for (unsigned x : {44, 45, 46, 47, 48, 82, 83, 84, 85, 86})
@@ -263,11 +279,13 @@ void checkForm(const std::vector<Pixel>& image)
     for (unsigned x = 104; x < 151; ++x)
         check(std::abs(shade(x, 73) - shade(x + 1, 73)) < 0.055f, "cylinder gradient is faceted");
     check(shade(111, 140) > shade(145, 140) + 0.07f, "sphere lacks horizontal direction");
-    check(shade(128, 126) > shade(128, 165) + 0.07f, "sphere light has incorrect screen-Y direction");
+    check(shade(128, 165) > shade(128, 126) + 0.07f, "sphere light has incorrect screen-Y direction");
     check(shade(20, 100) == 1.0f, "background was modified");
+    const float blueTolerance = sourceColor[3] == PackedColor[3] ? 0.032f : 0.0f;
     for (const auto& pixel : image) {
-        check(pixel[3] == Color[3], "scene alpha changed");
-        check(pixel[0] == pixel[1] * 0.5f && pixel[2] == pixel[1] * 2.0f, "HDR modulation changed channel ratios");
+        check(pixel[3] == sourceColor[3], "scene alpha changed");
+        check(pixel[0] == pixel[1] * 0.5f && std::abs(pixel[2] - pixel[1] * 2.0f) <= blueTolerance,
+              "HDR modulation changed channel ratios");
     }
 }
 
@@ -296,22 +314,25 @@ int main(int argc, char** argv) try
     const auto depth = fixture.texture(DXGI_FORMAT_R32G8X24_TYPELESS, SRV | D3D11_BIND_DEPTH_STENCIL,
                                        depthData.data(), Width * sizeof(DepthPixel));
     const auto motion = fixture.texture(DXGI_FORMAT_R10G10B10A2_UNORM, SRV);
-    const auto color = fixture.texture(DXGI_FORMAT_R16G16B16A16_FLOAT, SRV | RTV);
-    const auto history = fixture.texture(DXGI_FORMAT_R16G16B16A16_FLOAT, SRV);
+    const bool usePackedColor = mode != "native" && mode != "legacy-color";
+    const auto colorFormat = usePackedColor ? DXGI_FORMAT_R11G11B10_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
+    const auto& sourceColor = usePackedColor ? PackedColor : Color;
+    const auto color = fixture.texture(colorFormat, SRV | RTV);
+    const auto history = fixture.texture(colorFormat, SRV);
     const auto maskInput = fixture.texture(DXGI_FORMAT_R8_UNORM, SRV);
-    const auto output = fixture.texture(DXGI_FORMAT_R16G16B16A16_FLOAT, RTV);
+    const auto output = fixture.texture(colorFormat, RTV);
     const auto maskOutput = fixture.texture(DXGI_FORMAT_R8_UNORM, RTV);
     const auto depthView = fixture.srv(depth.Get(), DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS);
     const auto motionView = fixture.srv(motion.Get(), DXGI_FORMAT_R10G10B10A2_UNORM);
-    const auto colorView = fixture.srv(color.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT);
-    const auto historyView = fixture.srv(history.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT);
+    const auto colorView = fixture.srv(color.Get(), colorFormat);
+    const auto historyView = fixture.srv(history.Get(), colorFormat);
     const auto maskView = fixture.srv(maskInput.Get(), DXGI_FORMAT_R8_UNORM);
     const auto colorRT = fixture.rtv(color.Get());
     const auto outRT = fixture.rtv(output.Get());
     const auto maskRT = fixture.rtv(maskOutput.Get());
 
     auto* context = fixture.context.Get();
-    context->ClearRenderTargetView(colorRT.Get(), Color.data());
+    context->ClearRenderTargetView(colorRT.Get(), sourceColor.data());
     ID3D11ShaderResourceView* inputs[] = {
         depthView.Get(), motionView.Get(), colorView.Get(), historyView.Get(), maskView.Get()
     };
@@ -338,7 +359,7 @@ int main(int argc, char** argv) try
 
     if (mode == "native") {
         const auto shaded = drawNative({1, 1, 1, 0});
-        checkForm(shaded);
+        checkForm(shaded, sourceColor);
         const auto preview = drawNative({1, 1, 1, 1});
         const auto neutral = drawNative({0, 1, 1, 0});
         const auto grazing = drawNative({1, 0, 1, 0});
@@ -361,16 +382,17 @@ int main(int argc, char** argv) try
         context->Draw(3, 0);
         const auto rendered = fixture.readColor(output.Get());
         if (mode == "xxmi")
-            checkForm(rendered);
+            checkForm(rendered, sourceColor);
         else if (mode == "preview") {
             check(rendered[140 * Width + 111][0] > rendered[140 * Width + 145][0] + 0.06f,
                   "XXMI Shading View did not light sphere");
-            check(rendered[100 * Width + 20] == Pixel{0, 0, 0, Color[3]}, "XXMI Shading View background");
+            check(rendered[100 * Width + 20] == Pixel{0, 0, 0, sourceColor[3]}, "XXMI Shading View background");
             for (const auto& pixel : rendered)
-                check(pixel[0] == pixel[1] && pixel[1] == pixel[2] && pixel[3] == Color[3], "XXMI Shading View RGBA");
+                check(pixel[0] == pixel[1] && std::abs(pixel[1] - pixel[2]) <= 0.016f &&
+                      pixel[3] == sourceColor[3], "XXMI Shading View RGBA");
         } else {
             for (const auto& pixel : rendered)
-                check(pixel == Color, "unrecognized or disabled draw modified color");
+                check(pixel == sourceColor, "unrecognized or disabled draw modified color");
         }
         if (mode == "trace") {
             checkTraceThumbnail(fixture);
@@ -387,10 +409,10 @@ int main(int argc, char** argv) try
         for (auto* target : restoredTargets)
             target->Release();
         for (const auto& pixel : fixture.readColor(color.Get()))
-            check(pixel == Color, "original scene color was modified");
+            check(pixel == sourceColor, "original scene color was modified");
         context->Draw(3, 0);
         for (const auto& pixel : fixture.readColor(output.Get()))
-            check(pixel == Color, "applied more than once in one frame");
+            check(pixel == sourceColor, "applied more than once in one frame");
         std::cout << "XXMI WARP integration passed (" << mode << ").\n";
     }
     return 0;

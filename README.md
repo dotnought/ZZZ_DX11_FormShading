@@ -18,7 +18,7 @@ All three intensities default to 1.0 and accept 0.0–2.0. Edit them in `FormSha
 
 ## Verification
 
-The Windows workflow compiles both shipped shaders as Shader Model 5.0 and renders them on D3D11 WARP. It exercises the same install INI against the released XXMI DLL, using a synthetic draw with the documented TAA resource bindings. Test-only substitutions select the fixture shader hash and configuration. Packaging follows the tests in the same workflow.
+The Windows workflow compiles both shipped shaders as Shader Model 5.0 and renders them on D3D11 WARP. It exercises the same install INI against the released XXMI DLL, using a synthetic draw with the TAA resource bindings and packed HDR format observed in the live DX11 capture. Test-only substitutions select the fixture shader hash and configuration. Packaging follows the tests in the same workflow.
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64

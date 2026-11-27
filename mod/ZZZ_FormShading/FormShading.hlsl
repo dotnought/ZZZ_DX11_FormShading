@@ -20,10 +20,7 @@ float SurfaceSlope(int2 pixel, int2 axis, int2 limit, float center)
     // A feature only one pixel wide has no reliable tangent across its edges.
     if (backward * forward < 0.0 && min(abs(backward), abs(forward)) > 0.0052 * center)
         return 0.0;
-    // Preserve the DX12 tie break when its bottom-up Y axis is flipped.
-    const bool useBackward = abs(backward) < abs(forward) ||
-                             (axis.y != 0 && abs(backward) == abs(forward));
-    return useBackward ? backward : forward;
+    return abs(backward) < abs(forward) ? backward : forward;
 }
 
 float2 SmoothFormSlope(int2 pixel, int2 limit, float center, float inverseCenter, float2 localSlope)
@@ -82,8 +79,8 @@ float FormLighting(int2 pixel, int2 limit, float2 dimensions, float center, floa
     const float pixelRaySpacing = 1.16 / dimensions.y;
     const float forward = 1.0 - dot(pixel + 0.5 - 0.5 * dimensions, derivative);
     const float3 normal = normalize(float3(-derivative / pixelRaySpacing, max(forward, 0.03)));
-    // D3D11 texture rows grow down. The key points up and left on screen.
-    const float3 key = normalize(float3(-0.60, -0.66, 0.45));
+    // The captured TAA inputs store the scene bottom-up. Positive Y points up on screen.
+    const float3 key = normalize(float3(-0.60, 0.66, 0.45));
     const float directional = dot(normal, key) - key.z;
     const float grazing = 1.0 - saturate(normal.z);
     return 1.0 + strength.x * (0.42 * strength.y * directional - 0.125 * strength.z * grazing * grazing);

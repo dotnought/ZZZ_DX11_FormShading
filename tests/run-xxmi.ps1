@@ -39,10 +39,10 @@ hunting = 0
     $fixtureHash = & "./$exeName" 'Mods/ZZZ_FormShading' hash
     if ($LASTEXITCODE -or $fixtureHash -cnotmatch '^[0-9a-f]{16}$') { throw "Failed to hash test shader." }
     $source = Get-Content $iniPath -Raw
-    $testIni = $source.Replace('0d52bbfbfc1ffcd6', $fixtureHash)
+    $testIni = $source.Replace('7eabecd5696f8d79', $fixtureHash)
     if ($testIni -ceq $source) { throw "Expected TAA hook is missing." }
 
-    foreach ($mode in 'xxmi', 'preview', 'disabled', 'missing-depth', 'unrecognized') {
+    foreach ($mode in 'xxmi', 'preview', 'disabled', 'missing-depth', 'legacy-color', 'unrecognized') {
         $ini = switch ($mode) {
             'preview' { $testIni.Replace('$shading_view = 0', '$shading_view = 1') }
             'disabled' { $testIni.Replace('$enabled = 1', '$enabled = 0') }
