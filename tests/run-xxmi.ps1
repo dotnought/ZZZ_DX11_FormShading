@@ -57,6 +57,22 @@ hunting = 0
         }
     }
 
+    # The DLL must parse both values in each key section before it can toggle.
+    $bindingLog = Get-Content 'd3d11_log.txt' -Raw
+    foreach ($shortcut in @(
+        @{ Section = 'FormShading'; Variable = 'enabled'; Key = 'F7' },
+        @{ Section = 'ShadingView'; Variable = 'shading_view'; Key = 'F8' }
+    )) {
+        $section = [regex]::Escape("[Key\ZZZFormShading\$($shortcut.Section)]")
+        $binding = [regex]::Match($bindingLog, "(?im)^$section\r?\n(?:(?!^\[)[^\r\n]*\r?\n)*").Value
+        $variable = [regex]::Escape('\zzzformshading\' + $shortcut.Variable)
+        if ($binding -notmatch "(?i)Cycle 1:[^\r\n]*$variable=0\b" -or
+            $binding -notmatch "(?i)Cycle 2:[^\r\n]*$variable=1\b" -or
+            $binding -notmatch "(?im)^\s+key=ctrl alt $($shortcut.Key)\s*$") {
+            throw "XXMI did not register both values for $($shortcut.Section)."
+        }
+    }
+
     Copy-Item $traceSource Mods/ -Recurse -Force
     $traceIni = 'Mods/ZZZ_FormShading_Trace/FormShadingTrace.ini'
     $fixtureTrace = (Get-Content $traceIni -Raw).Replace('if frame_analysis', 'if 1')
