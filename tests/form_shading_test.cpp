@@ -1,0 +1,361 @@
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+namespace fs = std::filesystem;
+
+constexpr unsigned Width = 256;
+constexpr unsigned Height = 192;
+using Pixel = std::array<float, 4>;
+constexpr Pixel Color{0.5f, 1.0f, 2.0f, 0.375f};
+
+void check(bool condition, const char* message)
+{
+    if (!condition)
+        throw std::runtime_error(message);
+}
+
+void checkHr(HRESULT hr, const char* message)
+{
+    if (FAILED(hr)) {
+        std::cerr << message << " HRESULT 0x" << std::hex << static_cast<unsigned>(hr) << '\n';
+        throw std::runtime_error(message);
+    }
+}
+
+ComPtr<ID3DBlob> compileFile(const fs::path& file, const char* profile)
+{
+    ComPtr<ID3DBlob> shader, errors;
+    const HRESULT result = D3DCompileFromFile(file.c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+                                               "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+                                               &shader, &errors);
+    if (errors)
+        std::cerr << static_cast<const char*>(errors->GetBufferPointer());
+    checkHr(result, "compile mod shader");
+    return shader;
+}
+
+ComPtr<ID3DBlob> compileFixture()
+{
+    constexpr char source[] = R"(
+        Texture2D<float4> InputColor : register(t2);
+        struct Output { float4 color : SV_Target0; float mask : SV_Target1; };
+        Output main(float4 position : SV_Position) {
+            Output result;
+            result.color = InputColor.Load(int3(int2(position.xy), 0));
+            result.mask = 0.25;
+            return result;
+        }
+    )";
+    ComPtr<ID3DBlob> shader;
+    checkHr(D3DCompile(source, sizeof(source) - 1, "FixtureTAA", nullptr, nullptr, "main", "ps_5_0",
+                       D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &shader, nullptr), "compile fixture");
+    return shader;
+}
+
+std::uint64_t fixtureHash(ID3DBlob* shader)
+{
+    // XXMI's FNV-1 mode is used only for the synthetic test shader.
+    std::uint64_t hash = 0;
+    const auto* bytes = static_cast<const std::uint8_t*>(shader->GetBufferPointer());
+    for (std::size_t i = 0; i < shader->GetBufferSize(); ++i)
+        hash = (hash * 0x100000001b3ull) ^ bytes[i];
+    return hash;
+}
+
+struct Fixture {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+
+    explicit Fixture(bool useXXMI)
+    {
+        auto create = &D3D11CreateDevice;
+        if (useXXMI) {
+            const auto wrapper = fs::absolute("d3d11.dll");
+            const HMODULE module = LoadLibraryExW(wrapper.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+            check(module != nullptr, "load released XXMI DLL");
+            create = reinterpret_cast<decltype(create)>(GetProcAddress(module, "D3D11CreateDevice"));
+            check(create != nullptr, "find XXMI D3D11CreateDevice");
+        }
+        const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+        checkHr(create(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1, D3D11_SDK_VERSION,
+                       &device, nullptr, &context), "create WARP D3D11 device");
+    }
+
+    ComPtr<ID3D11Texture2D> texture(DXGI_FORMAT format, UINT flags, const void* data = nullptr, UINT pitch = 0)
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = Width;
+        desc.Height = Height;
+        desc.MipLevels = desc.ArraySize = 1;
+        desc.Format = format;
+        desc.SampleDesc.Count = 1;
+        desc.BindFlags = flags;
+        D3D11_SUBRESOURCE_DATA initial{data, pitch, 0};
+        ComPtr<ID3D11Texture2D> result;
+        checkHr(device->CreateTexture2D(&desc, data ? &initial : nullptr, &result), "create fixture texture");
+        return result;
+    }
+
+    ComPtr<ID3D11ShaderResourceView> srv(ID3D11Texture2D* texture, DXGI_FORMAT format)
+    {
+        D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+        desc.Format = format;
+        desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        desc.Texture2D.MipLevels = 1;
+        ComPtr<ID3D11ShaderResourceView> result;
+        checkHr(device->CreateShaderResourceView(texture, &desc, &result), "create fixture SRV");
+        return result;
+    }
+
+    ComPtr<ID3D11RenderTargetView> rtv(ID3D11Texture2D* texture)
+    {
+        ComPtr<ID3D11RenderTargetView> result;
+        checkHr(device->CreateRenderTargetView(texture, nullptr, &result), "create fixture RTV");
+        return result;
+    }
+
+    std::vector<Pixel> readColor(ID3D11Texture2D* texture)
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        texture->GetDesc(&desc);
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ComPtr<ID3D11Texture2D> staging;
+        checkHr(device->CreateTexture2D(&desc, nullptr, &staging), "create staging texture");
+        context->CopyResource(staging.Get(), texture);
+        D3D11_MAPPED_SUBRESOURCE mapping{};
+        checkHr(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapping), "read rendered pixels");
+        std::vector<Pixel> result(Width * Height);
+        for (unsigned row = 0; row < Height; ++row) {
+            const auto* source = reinterpret_cast<const std::uint16_t*>(
+                static_cast<const std::uint8_t*>(mapping.pData) + row * mapping.RowPitch);
+            for (unsigned x = 0; x < Width; ++x) {
+                for (unsigned c = 0; c < 4; ++c) {
+                    const unsigned half = source[x * 4 + c];
+                    const int exponent = (half >> 10) & 31;
+                    const float mantissa = (half & 1023) / 1024.0f;
+                    check(exponent < 31, "encountered invalid half-float color");
+                    const float value = exponent == 0 ? std::ldexp(mantissa, -14)
+                                                      : std::ldexp(1.0f + mantissa, exponent - 15);
+                    result[row * Width + x][c] = (half & 0x8000) ? -value : value;
+                }
+            }
+        }
+        context->Unmap(staging.Get(), 0);
+        return result;
+    }
+};
+
+struct DepthPixel {
+    float depth;
+    std::uint32_t stencil = 0;
+};
+
+std::vector<DepthPixel> testDepth()
+{
+    std::vector<DepthPixel> pixels(Width * Height);
+    for (unsigned y = 0; y < Height; ++y) {
+        for (unsigned x = 0; x < Width; ++x) {
+            float depth = 0;
+            if (y < 48) {
+                depth = x < 84 ? 0.24f : x < 168 ? 0.75f : 0.30f + 0.0003f * x;
+                if (x == 46)
+                    depth = 0.41f;
+            } else if (y < 96) {
+                // Piecewise-linear cylinder from the DX12 fixture.
+                const float across = (static_cast<float>(x) - 128.0f) / 39.0f;
+                if (std::abs(across) < 1.0f) {
+                    const float facet = across / 0.24f;
+                    const float low = std::floor(facet) * 0.24f;
+                    const float high = low + 0.24f;
+                    const float a = std::sqrt(std::max(0.0f, 1.0f - low * low));
+                    const float b = std::sqrt(std::max(0.0f, 1.0f - high * high));
+                    depth = 0.235f + 0.024f * (a + (b - a) * (facet - std::floor(facet)));
+                }
+            } else {
+                // Ray/sphere intersection, with the same perspective convention
+                // as the DX12 analytic sphere fixture.
+                const float rayX = (static_cast<float>(x) + 0.5f - Width * 0.5f) * 1.16f / Height;
+                const float rayY = (static_cast<float>(y) + 0.5f - Height * 0.5f) * 1.16f / Height;
+                const float rayScale = std::sqrt(rayX * rayX + rayY * rayY + 1.0f);
+                const float projection = (2.0f + rayY * 0.58f) / rayScale;
+                const float discriminant = projection * projection - (4.0f + 0.58f * 0.58f - 0.45f * 0.45f);
+                if (discriminant >= 0.0f)
+                    depth = 0.5f * rayScale / (projection - std::sqrt(discriminant));
+            }
+            pixels[y * Width + x].depth = depth;
+        }
+    }
+    return pixels;
+}
+
+ComPtr<ID3D11ShaderResourceView> params(Fixture& fixture, const Pixel& value)
+{
+    std::array<Pixel, 250> data{};
+    data[249] = value;
+    D3D11_TEXTURE1D_DESC desc{};
+    desc.Width = static_cast<UINT>(data.size());
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA initial{data.data(), 0, 0};
+    ComPtr<ID3D11Texture1D> texture;
+    checkHr(fixture.device->CreateTexture1D(&desc, &initial, &texture), "create IniParams texture");
+    ComPtr<ID3D11ShaderResourceView> result;
+    checkHr(fixture.device->CreateShaderResourceView(texture.Get(), nullptr, &result), "bind IniParams");
+    return result;
+}
+
+void checkForm(const std::vector<Pixel>& image)
+{
+    const auto shade = [&](unsigned x, unsigned y) { return image[y * Width + x][1]; };
+    for (unsigned x : {44, 45, 46, 47, 48, 82, 83, 84, 85, 86})
+        check(shade(x, 24) == 1.0f, "flat layers or a thin line developed an outline");
+    for (unsigned x = 180; x < 241; ++x)
+        check(std::abs(shade(x, 24) - shade(180, 24)) < 0.003f, "tilted plane developed a gradient");
+    check(shade(106, 73) > 1.03f && shade(150, 73) < 0.98f, "cylinder lacks directional volume");
+    for (unsigned x = 104; x < 151; ++x)
+        check(std::abs(shade(x, 73) - shade(x + 1, 73)) < 0.055f, "cylinder gradient is faceted");
+    check(shade(111, 140) > shade(145, 140) + 0.07f, "sphere lacks horizontal direction");
+    check(shade(128, 126) > shade(128, 165) + 0.07f, "sphere light has incorrect screen-Y direction");
+    check(shade(20, 100) == 1.0f, "background was modified");
+    for (const auto& pixel : image) {
+        check(pixel[3] == Color[3], "scene alpha changed");
+        check(pixel[0] == pixel[1] * 0.5f && pixel[2] == pixel[1] * 2.0f, "HDR modulation changed channel ratios");
+    }
+}
+
+int main(int argc, char** argv) try
+{
+    const auto taa = compileFixture();
+    const std::string mode = argc > 2 ? argv[2] : "native";
+    if (mode == "hash") {
+        std::cout << std::hex << std::setw(16) << std::setfill('0') << fixtureHash(taa.Get()) << '\n';
+        return 0;
+    }
+    Fixture fixture(mode != "native");
+    const auto vsCode = compileFile(fs::path(argv[1]) / "FullscreenVS.hlsl", "vs_5_0");
+    const auto psCode = mode == "native"
+        ? compileFile(fs::path(argv[1]) / "FormShading.hlsl", "ps_5_0") : taa;
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    checkHr(fixture.device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vs),
+            "create fullscreen VS");
+    checkHr(fixture.device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &ps),
+            "create PS");
+
+    const auto depthData = testDepth();
+    constexpr auto SRV = D3D11_BIND_SHADER_RESOURCE;
+    constexpr auto RTV = D3D11_BIND_RENDER_TARGET;
+    const auto depth = fixture.texture(DXGI_FORMAT_R32G8X24_TYPELESS, SRV | D3D11_BIND_DEPTH_STENCIL,
+                                       depthData.data(), Width * sizeof(DepthPixel));
+    const auto motion = fixture.texture(DXGI_FORMAT_R10G10B10A2_UNORM, SRV);
+    const auto color = fixture.texture(DXGI_FORMAT_R16G16B16A16_FLOAT, SRV | RTV);
+    const auto history = fixture.texture(DXGI_FORMAT_R16G16B16A16_FLOAT, SRV);
+    const auto maskInput = fixture.texture(DXGI_FORMAT_R8_UNORM, SRV);
+    const auto output = fixture.texture(DXGI_FORMAT_R16G16B16A16_FLOAT, RTV);
+    const auto maskOutput = fixture.texture(DXGI_FORMAT_R8_UNORM, RTV);
+    const auto depthView = fixture.srv(depth.Get(), DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS);
+    const auto motionView = fixture.srv(motion.Get(), DXGI_FORMAT_R10G10B10A2_UNORM);
+    const auto colorView = fixture.srv(color.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT);
+    const auto historyView = fixture.srv(history.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT);
+    const auto maskView = fixture.srv(maskInput.Get(), DXGI_FORMAT_R8_UNORM);
+    const auto colorRT = fixture.rtv(color.Get());
+    const auto outRT = fixture.rtv(output.Get());
+    const auto maskRT = fixture.rtv(maskOutput.Get());
+
+    auto* context = fixture.context.Get();
+    context->ClearRenderTargetView(colorRT.Get(), Color.data());
+    ID3D11ShaderResourceView* inputs[] = {
+        depthView.Get(), motionView.Get(), colorView.Get(), historyView.Get(), maskView.Get()
+    };
+    ID3D11RenderTargetView* outputs[] = {outRT.Get(), maskRT.Get()};
+    context->PSSetShaderResources(0, 5, inputs);
+    context->OMSetRenderTargets(mode == "native" ? 1 : 2, outputs, nullptr);
+    context->VSSetShader(vs.Get(), nullptr, 0);
+    context->PSSetShader(ps.Get(), nullptr, 0);
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    D3D11_VIEWPORT viewport{0, 0, Width, Height, 0, 1};
+    context->RSSetViewports(1, &viewport);
+
+    const auto drawNative = [&](const Pixel& settings) {
+        const auto parameters = params(fixture, settings);
+        auto* view = parameters.Get();
+        context->PSSetShaderResources(120, 1, &view);
+        context->Draw(3, 0);
+        return fixture.readColor(output.Get());
+    };
+
+    if (mode == "native") {
+        const auto shaded = drawNative({1, 1, 1, 0});
+        checkForm(shaded);
+        const auto preview = drawNative({1, 1, 1, 1});
+        const auto neutral = drawNative({0, 1, 1, 0});
+        const auto grazing = drawNative({1, 0, 1, 0});
+        for (std::size_t i = 0; i < shaded.size(); ++i) {
+            check(neutral[i] == Color, "zero strength altered input");
+            const float expected = depthData[i].depth > 0.0001f
+                ? std::clamp((shaded[i][1] - 0.22f) / 1.04f, 0.0f, 1.0f) : 0.0f;
+            check(std::abs(preview[i][0] - expected) < 0.0013f, "Shading View diverged from gameplay");
+            check(preview[i][0] == preview[i][1] && preview[i][1] == preview[i][2] &&
+                  preview[i][3] == Color[3], "Shading View changed alpha or is not grayscale");
+        }
+        check(grazing[140 * Width + 128][1] > grazing[140 * Width + 153][1] + 0.005f,
+              "grazing alone does not darken the sphere edge");
+        std::cout << "WARP passed flat layers, thin silhouettes, tilted plane, cylinder, sphere, HDR, alpha and Shading View.\n";
+    } else {
+        if (mode == "missing-depth") {
+            ID3D11ShaderResourceView* absentDepth = nullptr;
+            context->PSSetShaderResources(0, 1, &absentDepth);
+        }
+        context->Draw(3, 0);
+        const auto rendered = fixture.readColor(output.Get());
+        if (mode == "xxmi")
+            checkForm(rendered);
+        else if (mode == "preview") {
+            check(rendered[140 * Width + 111][0] > rendered[140 * Width + 145][0] + 0.06f,
+                  "XXMI Shading View did not light sphere");
+            check(rendered[100 * Width + 20] == Pixel{0, 0, 0, Color[3]}, "XXMI Shading View background");
+            for (const auto& pixel : rendered)
+                check(pixel[0] == pixel[1] && pixel[1] == pixel[2] && pixel[3] == Color[3], "XXMI Shading View RGBA");
+        } else {
+            for (const auto& pixel : rendered)
+                check(pixel == Color, "unrecognized or disabled draw modified color");
+        }
+        ComPtr<ID3D11ShaderResourceView> restored;
+        context->PSGetShaderResources(2, 1, &restored);
+        check(restored.Get() == colorView.Get(), "TAA input SRV was not restored");
+        std::array<ID3D11RenderTargetView*, 2> restoredTargets{};
+        context->OMGetRenderTargets(2, restoredTargets.data(), nullptr);
+        check(restoredTargets[0] == outRT.Get() && restoredTargets[1] == maskRT.Get(), "native MRTs were not restored");
+        for (auto* target : restoredTargets)
+            target->Release();
+        for (const auto& pixel : fixture.readColor(color.Get()))
+            check(pixel == Color, "original scene color was modified");
+        context->Draw(3, 0);
+        for (const auto& pixel : fixture.readColor(output.Get()))
+            check(pixel == Color, "applied more than once in one frame");
+        std::cout << "XXMI WARP integration passed (" << mode << ").\n";
+    }
+    return 0;
+}
+catch (const std::exception& error)
+{
+    std::cerr << error.what() << '\n';
+    return 1;
+}

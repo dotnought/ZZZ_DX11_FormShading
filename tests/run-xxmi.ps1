@@ -1,0 +1,59 @@
+param(
+    [Parameter(Mandatory)][string]$Exe,
+    [Parameter(Mandatory)][string]$Runtime
+)
+$ErrorActionPreference = 'Stop'
+$modSource = Resolve-Path "$PSScriptRoot/../mod/ZZZ_FormShading"
+$exePath = Resolve-Path $Exe
+$runtimePath = Resolve-Path $Runtime
+$exeName = Split-Path $exePath -Leaf
+
+Push-Location $runtimePath
+try {
+    Copy-Item $exePath .
+    New-Item -ItemType Directory -Path Mods -Force | Out-Null
+    Copy-Item $modSource Mods/ -Recurse -Force
+    $iniPath = 'Mods/ZZZ_FormShading/FormShading.ini'
+    @'
+[Loader]
+target = form_shading_test.exe
+
+[Include]
+include_recursive = Mods
+
+[Logging]
+log_level = info
+unbuffered = 1
+
+[System]
+allow_check_interface = 1
+
+[Rendering]
+shader_hash = 3dmigoto
+
+[Hunting]
+hunting = 0
+'@ | Set-Content 'd3dx.ini' -Encoding ascii
+    $fixtureHash = & "./$exeName" 'Mods/ZZZ_FormShading' hash
+    if ($LASTEXITCODE -or $fixtureHash -cnotmatch '^[0-9a-f]{16}$') { throw "Failed to hash test shader." }
+    $source = Get-Content $iniPath -Raw
+    $testIni = $source.Replace('0d52bbfbfc1ffcd6', $fixtureHash)
+    if ($testIni -ceq $source) { throw "Expected TAA hook is missing." }
+
+    foreach ($mode in 'xxmi', 'preview', 'disabled', 'missing-depth', 'unrecognized') {
+        $ini = switch ($mode) {
+            'preview' { $testIni.Replace('$shading_view = 0', '$shading_view = 1') }
+            'disabled' { $testIni.Replace('$enabled = 1', '$enabled = 0') }
+            'unrecognized' { $source }
+            default { $testIni }
+        }
+        Set-Content $iniPath -Value $ini -Encoding ascii
+        & "./$exeName" 'Mods/ZZZ_FormShading' $mode
+        if ($LASTEXITCODE) {
+            if (Test-Path 'd3d11_log.txt') { Get-Content 'd3d11_log.txt' -Tail 220 }
+            throw "XXMI integration failed in $mode mode."
+        }
+    }
+} finally {
+    Pop-Location
+}

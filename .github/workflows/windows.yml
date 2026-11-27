@@ -1,0 +1,36 @@
+name: Verify and package ZZMI form shading
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - name: Compile and test Shader Model 5 on D3D11 WARP
+        run: |
+          cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Exercise the actual mod INI with XXMI v1.3.3
+        run: |
+          $runtimeZip = Join-Path $env:RUNNER_TEMP 'xxmi-v1.3.3.zip'
+          $runtimeDir = Join-Path $env:RUNNER_TEMP 'xxmi-form-shading'
+          Invoke-WebRequest 'https://github.com/SpectrumQT/XXMI-Libs-Package/releases/download/v1.3.3/XXMI-PACKAGE-v1.3.3.zip' -OutFile $runtimeZip
+          $sha = (Get-FileHash $runtimeZip -Algorithm SHA256).Hash
+          if ($sha -ne '168561008d456e32f3b0cc4a2505dbd68ad6e2be0019cd40ff79c8e9769b37af') { throw 'Unexpected XXMI archive hash.' }
+          Expand-Archive $runtimeZip $runtimeDir
+          ./tests/run-xxmi.ps1 -Exe build/Release/form_shading_test.exe -Runtime $runtimeDir
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ZZZ_DX11_FormShading
+          path: mod/
+          if-no-files-found: error
