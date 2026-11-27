@@ -16,6 +16,18 @@ XXMI saves and restores the overridden shader stages, blend, rasterizer, depth-s
 
 A post-TAA blend would need a verified consumer after the history output to avoid applying the same factor to accumulated history. The later TTLib transfer is useful evidence for UI separation, but its available post-processing slots do not establish a matching live character-depth source. The TAA input gives a documented depth/color pair without depending on TTLib reaching an ordinary draw or a character mod's command list.
 
-## If the intended pass does not activate
+## Updated DX11 render path
 
-First check DX11, TAA and the two in-game toggles in the same session. The package has no dependency on a frame analysis for normal use. If this game build does not match, the missing evidence is the current DX11 TAA draw's identity and its depth, current HDR color, and history target descriptors. One metadata-only ZZMI Frame Analysis in a scene with a character against geometry is sufficient to begin locating this pass. Keep the frame log and the shader usage/disassembly around the TAA draw. Full texture dumps, extra AA modes and benchmark runs are unnecessary at that stage. [ZZMI frame-analysis options](https://github.com/leotorrez/ZZMI-Package/blob/0f761241b20279849267eb179c7c2a05cff521c4/ZZMI/d3dx.ini#L200)
+The first gameplay preview produced no visible effect on the user's game build.
+A report on the original sharpening mod independently identified the old TAA
+hash as obsolete. The report names possible shaders but does not establish
+their depth, scene-color or history bindings. Runtime validation still needs
+a current DX11 frame. [Sharper TAA comments](https://gamebanana.com/mods/638927)
+
+The opt-in frame trace in `diagnostic/` records the native draw sequence,
+fullscreen and compute views, and small samples of matching depth inputs.
+It also tests the depth attachment of the published late-world CAS candidate
+when the shader hash and resource sizes match. This gives a second path to
+locate a pre-HUD world pass if current AA processing is different. The trace
+uses the configured ZZMI F8 Frame Analysis key and can be loaded with F10.
+The diagnostic folder's README contains the single-frame procedure. [CAS update discussion](https://gamebanana.com/mods/579753) · [ZZMI frame-analysis options](https://github.com/leotorrez/ZZMI-Package/blob/0f761241b20279849267eb179c7c2a05cff521c4/ZZMI/d3dx.ini#L200)

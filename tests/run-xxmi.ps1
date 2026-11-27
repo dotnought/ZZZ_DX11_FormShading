@@ -4,6 +4,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $modSource = Resolve-Path "$PSScriptRoot/../mod/ZZZ_FormShading"
+$traceSource = Resolve-Path "$PSScriptRoot/../diagnostic/ZZZ_FormShading_Trace"
 $exePath = Resolve-Path $Exe
 $runtimePath = Resolve-Path $Runtime
 $exeName = Split-Path $exePath -Leaf
@@ -54,6 +55,28 @@ hunting = 0
             if (Test-Path 'd3d11_log.txt') { Get-Content 'd3d11_log.txt' -Tail 220 }
             throw "XXMI integration failed in $mode mode."
         }
+    }
+
+    Copy-Item $traceSource Mods/ -Recurse -Force
+    $traceIni = 'Mods/ZZZ_FormShading_Trace/FormShadingTrace.ini'
+    $fixtureTrace = (Get-Content $traceIni -Raw).Replace('if frame_analysis', 'if 1')
+    $fixtureTrace = $fixtureTrace.Replace('>= 640', '>= 256').Replace('>= 360', '>= 192')
+    $fixtureTrace = $fixtureTrace.Replace('bind_flags = render_target', 'bind_flags = render_target shader_resource')
+    $fixtureTrace += @"
+
+[ShaderOverrideTraceFixture]
+hash = $fixtureHash
+post ps-t99 = ref ResourceDepthThumbnail
+"@
+    Set-Content $traceIni -Value $fixtureTrace -Encoding ascii
+    & "./$exeName" 'Mods/ZZZ_FormShading' trace
+    if ($LASTEXITCODE) {
+        Get-Content 'd3d11_log.txt' -Tail 350
+        throw 'XXMI trace fixture failed.'
+    }
+    $traceLog = Get-Content 'd3d11_log.txt' -Raw
+    if ($traceLog -notmatch 'hunting=1' -or $traceLog -match 'Unrecognised entry|Error compiling custom shader') {
+        throw 'XXMI did not load the diagnostic configuration cleanly.'
     }
 } finally {
     Pop-Location

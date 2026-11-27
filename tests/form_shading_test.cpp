@@ -161,6 +161,37 @@ struct Fixture {
     }
 };
 
+void checkTraceThumbnail(Fixture& fixture)
+{
+    ComPtr<ID3D11ShaderResourceView> view;
+    fixture.context->PSGetShaderResources(99, 1, &view);
+    check(view != nullptr, "trace fixture has no thumbnail");
+
+    ComPtr<ID3D11Resource> source;
+    view->GetResource(&source);
+    ComPtr<ID3D11Texture2D> thumbnail;
+    checkHr(source.As(&thumbnail), "query trace texture");
+    D3D11_TEXTURE2D_DESC desc{};
+    thumbnail->GetDesc(&desc);
+    check(desc.Width == 256 && desc.Height == 144 && desc.Format == DXGI_FORMAT_R32_FLOAT,
+          "unexpected trace texture descriptor");
+
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> staging;
+    checkHr(fixture.device->CreateTexture2D(&desc, nullptr, &staging), "create trace staging texture");
+    fixture.context->CopyResource(staging.Get(), thumbnail.Get());
+    D3D11_MAPPED_SUBRESOURCE mapping{};
+    checkHr(fixture.context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapping), "read trace texture");
+    const auto* firstRow = static_cast<const float*>(mapping.pData);
+    const auto* lowerRow = reinterpret_cast<const float*>(
+        static_cast<const std::uint8_t*>(mapping.pData) + 83 * mapping.RowPitch);
+    const bool depthMatches = firstRow[20] == 0.24f && firstRow[85] == 0.75f && lowerRow[20] == 0.0f;
+    fixture.context->Unmap(staging.Get(), 0);
+    check(depthMatches, "trace thumbnail did not preserve scene and clear depth");
+}
+
 struct DepthPixel {
     float depth;
     std::uint32_t stencil = 0;
@@ -286,6 +317,10 @@ int main(int argc, char** argv) try
     };
     ID3D11RenderTargetView* outputs[] = {outRT.Get(), maskRT.Get()};
     context->PSSetShaderResources(0, 5, inputs);
+    if (mode == "trace") {
+        auto* sentinel = colorView.Get();
+        context->PSSetShaderResources(98, 1, &sentinel);
+    }
     context->OMSetRenderTargets(mode == "native" ? 1 : 2, outputs, nullptr);
     context->VSSetShader(vs.Get(), nullptr, 0);
     context->PSSetShader(ps.Get(), nullptr, 0);
@@ -336,6 +371,12 @@ int main(int argc, char** argv) try
         } else {
             for (const auto& pixel : rendered)
                 check(pixel == Color, "unrecognized or disabled draw modified color");
+        }
+        if (mode == "trace") {
+            checkTraceThumbnail(fixture);
+            ComPtr<ID3D11ShaderResourceView> sentinel;
+            context->PSGetShaderResources(98, 1, &sentinel);
+            check(sentinel.Get() == colorView.Get(), "trace did not restore its scratch slot");
         }
         ComPtr<ID3D11ShaderResourceView> restored;
         context->PSGetShaderResources(2, 1, &restored);
