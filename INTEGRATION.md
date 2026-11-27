@@ -6,16 +6,6 @@ The in-game review of `eb13de4` found that the silhouette artifacts were almost 
 
 The port preserves the shared local slopes, eight depth-connected diagonal rings, perspective normal reconstruction, directional subtraction for head-on flats, and squared grazing factor. The live DX11 TAA depth stores the scene bottom-up, matching the DX12 reference. The original key direction and slope tie break apply in both paths. The thin-feature guard and the connectivity checks across each intervening pixel preserve the original silhouette handling. Contact AO had a separate visibility factor, so its disk gathers, weights and multiplication were removed. Shading View shows the form factor with the reference display mapping and a black clear-depth background.
 
-## Background contrast
-
-At high settings, the depth-only lighting can drive a plane facing away
-from the key below the Shading View black point, or push a plane facing the
-key to its white point. The captured staircase scene reproduces the dark
-wall in a depth replay. A soft knee compresses the two tails of the shading
-factor, with a smooth weight based on reversed device depth and effective
-intensity. Close surfaces and default settings retain the original factor.
-The same compressed factor feeds gameplay and Shading View.
-
 ## Evidence and placement
 
 The uploaded DX11 frame from November 27, 2026 identifies draw 1534 as the

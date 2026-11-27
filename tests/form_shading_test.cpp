@@ -289,71 +289,6 @@ void checkForm(const std::vector<Pixel>& image, const Pixel& sourceColor)
     }
 }
 
-template<class Draw>
-void checkBackgroundContrast(Fixture& fixture, const Draw& draw)
-{
-    constexpr unsigned left = 93;
-    constexpr unsigned right = 163;
-    constexpr unsigned middle = Height / 2;
-    constexpr unsigned darkPixel = middle * Width + left;
-    constexpr unsigned litPixel = middle * Width + right;
-    const auto planeDepth = [&](float center) {
-        std::vector<DepthPixel> data(Width * Height);
-        for (unsigned y = middle - 20; y <= middle + 20; ++y) {
-            for (int offset = -20; offset <= 20; ++offset) {
-                const int diagonal = static_cast<int>(y) - static_cast<int>(middle) - offset;
-                data[y * Width + left + offset].depth = center * (1.0f + 0.020f * diagonal);
-                data[y * Width + right + offset].depth = center * (1.0f - 0.007f * diagonal);
-            }
-        }
-        return data;
-    };
-    const auto bindDepth = [&](float center) {
-        const auto data = planeDepth(center);
-        const auto surface = fixture.texture(DXGI_FORMAT_R32G8X24_TYPELESS,
-            D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_DEPTH_STENCIL, data.data(), Width * sizeof(DepthPixel));
-        const auto view = fixture.srv(surface.Get(), DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS);
-        auto* binding = view.Get();
-        fixture.context->PSSetShaderResources(0, 1, &binding);
-    };
-
-    bindDepth(0.0085f);
-    const auto nearDefault = draw({1, 1, 1, 0});
-    const auto nearStrong = draw({2, 1, 1, 0});
-    for (unsigned pixel : {darkPixel, litPixel}) {
-        const float expected = std::max(0.0f, 2.0f * nearDefault[pixel][1] - 1.0f);
-        check(std::abs(nearStrong[pixel][1] - expected) < 0.002f,
-              "background contrast changed the near surface at full intensity");
-    }
-    check(nearStrong[darkPixel][1] < 0.22f && nearStrong[litPixel][1] > 1.24f,
-          "the contrast fixture does not exercise the strong shading range");
-
-    bindDepth(0.0035f);
-    const auto farDefault = draw({1, 1, 1, 0});
-    const auto farStrong = draw({2, 1, 1, 0});
-    const auto preview = draw({2, 1, 1, 1});
-    check(farStrong[darkPixel][1] > 0.46f && farStrong[darkPixel][1] < 0.62f,
-          "strong shading crushed a background plane");
-    check(farStrong[litPixel][1] > 1.12f && farStrong[litPixel][1] < 1.25f &&
-          farStrong[litPixel][1] < nearStrong[litPixel][1],
-          "strong shading clipped a background highlight");
-    for (unsigned pixel : {darkPixel, litPixel}) {
-        check(std::abs(farDefault[pixel][1] - nearDefault[pixel][1]) < 0.002f,
-              "background rolloff changed default intensity");
-        const float expected = (farStrong[pixel][1] - 0.22f) / 1.04f;
-        check(std::abs(preview[pixel][1] - expected) < 0.0013f,
-              "background rolloff differs between gameplay and Shading View");
-    }
-    check(preview[0][1] == 0.0f, "background rolloff changed the sky clear value");
-
-    bindDepth(0.00615f);
-    const auto transition = draw({2, 1, 1, 0});
-    check(nearStrong[darkPixel][1] < transition[darkPixel][1] &&
-          transition[darkPixel][1] < farStrong[darkPixel][1],
-          "background rolloff did not fade with depth");
-    std::cout << "WARP passed background shadow and highlight rolloff, near contrast, depth fade and preview.\n";
-}
-
 void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
 {
     std::vector<Pixel> frame;
@@ -497,7 +432,6 @@ int main(int argc, char** argv) try
         check(grazing[140 * Width + 128][1] > grazing[140 * Width + 153][1] + 0.005f,
               "grazing alone does not darken the sphere edge");
         std::cout << "WARP passed flat layers, thin silhouettes, tilted plane, cylinder, sphere, HDR, alpha and Shading View.\n";
-        checkBackgroundContrast(fixture, drawNative);
     } else {
         if (mode == "missing-depth") {
             ID3D11ShaderResourceView* absentDepth = nullptr;
