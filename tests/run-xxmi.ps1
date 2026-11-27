@@ -27,6 +27,7 @@ unbuffered = 1
 
 [System]
 allow_check_interface = 1
+config_initialization_delay = -1
 
 [Rendering]
 shader_hash = 3dmigoto

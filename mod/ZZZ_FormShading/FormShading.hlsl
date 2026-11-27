@@ -20,7 +20,10 @@ float SurfaceSlope(int2 pixel, int2 axis, int2 limit, float center)
     // A feature only one pixel wide has no reliable tangent across its edges.
     if (backward * forward < 0.0 && min(abs(backward), abs(forward)) > 0.0052 * center)
         return 0.0;
-    return abs(backward) < abs(forward) ? backward : forward;
+    // Preserve the DX12 tie break when its bottom-up Y axis is flipped.
+    const bool useBackward = abs(backward) < abs(forward) ||
+                             (axis.y != 0 && abs(backward) == abs(forward));
+    return useBackward ? backward : forward;
 }
 
 float2 SmoothFormSlope(int2 pixel, int2 limit, float center, float inverseCenter, float2 localSlope)
