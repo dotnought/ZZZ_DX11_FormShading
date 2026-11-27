@@ -301,9 +301,9 @@ void checkBackgroundContrast(Fixture& fixture, const Draw& draw)
         std::vector<DepthPixel> data(Width * Height);
         for (unsigned y = middle - 20; y <= middle + 20; ++y) {
             for (int offset = -20; offset <= 20; ++offset) {
-                const float tilt = 0.020f * (static_cast<int>(y) - static_cast<int>(middle) - offset);
-                data[y * Width + left + offset].depth = center * (1.0f + tilt);
-                data[y * Width + right + offset].depth = center * (1.0f - tilt);
+                const int diagonal = static_cast<int>(y) - static_cast<int>(middle) - offset;
+                data[y * Width + left + offset].depth = center * (1.0f + 0.020f * diagonal);
+                data[y * Width + right + offset].depth = center * (1.0f - 0.007f * diagonal);
             }
         }
         return data;
