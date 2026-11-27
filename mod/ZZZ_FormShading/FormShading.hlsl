@@ -86,6 +86,22 @@ float FormLighting(int2 pixel, int2 limit, float2 dimensions, float center, floa
     return 1.0 + strength.x * (0.42 * strength.y * directional - 0.125 * strength.z * grazing * grazing);
 }
 
+float SoftenBackgroundContrast(float shading, float depth, float3 strength)
+{
+    // The depth transition is in reversed device depth units. Keep the full
+    // lighting range close to the camera and fade the rolloff in smoothly.
+    const float background = 1.0 - smoothstep(0.0048, 0.0075, depth);
+    const float intensity = strength.x * max(strength.y, strength.z);
+    const float weight = background * smoothstep(1.0, 1.8, intensity);
+
+    // Soft knees keep midtones intact. The distant shadow and highlight
+    // tails approach 0.46 and 1.25 respectively as contrast increases.
+    const float shadow = max(0.66 - shading, 0.0);
+    const float highlight = max(shading - 1.12, 0.0);
+    return shading + weight * (shadow * shadow / (0.20 + shadow)
+                              - highlight * highlight / (0.13 + highlight));
+}
+
 float4 main(float4 position : SV_Position) : SV_Target0
 {
     const int2 pixel = int2(position.xy);
@@ -110,8 +126,9 @@ float4 main(float4 position : SV_Position) : SV_Target0
         SurfaceSlope(pixel, int2(0, 1), limit, center)
     ) * inverseCenter;
     const float3 strength = clamp(settings.xyz, 0.0, 2.0);
-    const float shading = max(0.0, FormLighting(pixel, limit, float2(depthWidth, depthHeight),
-                                               center, inverseCenter, slope, strength));
+    const float lighting = FormLighting(pixel, limit, float2(depthWidth, depthHeight),
+                                        center, inverseCenter, slope, strength);
+    const float shading = max(0.0, SoftenBackgroundContrast(lighting, center, strength));
 
     if (settings.w > 0.5)
     {

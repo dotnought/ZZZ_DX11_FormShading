@@ -21,7 +21,8 @@ click **Form Shading** on the left side of the screen.
 | Reset sliders | Restores all three strengths to 1.00. |
 
 Click or drag a slider to set it between 0.00 and 2.00. Settings are saved
-through ZZMI. Give the game's TAA history a moment to settle when switching
+through ZZMI. High settings gently limit extreme shadows and highlights in
+the distance. Give the game's TAA history a moment to settle when switching
 modes. Press F10 after replacing an older copy. To uninstall, remove the mod
 folder.
 
