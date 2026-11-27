@@ -57,21 +57,60 @@ hunting = 0
         }
     }
 
-    # The DLL must parse both values in each key section before it can toggle.
-    $bindingLog = Get-Content 'd3d11_log.txt' -Raw
-    foreach ($shortcut in @(
-        @{ Section = 'FormShading'; Variable = 'enabled'; Key = 'F7' },
-        @{ Section = 'ShadingView'; Variable = 'shading_view'; Key = 'F8' }
-    )) {
-        $section = [regex]::Escape("[Key\ZZZFormShading\$($shortcut.Section)]")
-        $binding = [regex]::Match($bindingLog, "(?im)^$section\r?\n(?:(?!^\[)[^\r\n]*\r?\n)*").Value
-        $variable = [regex]::Escape('\zzzformshading\' + $shortcut.Variable)
-        if ($binding -notmatch "(?i)Cycle 1:[^\r\n]*$variable=0\b" -or
-            $binding -notmatch "(?i)Cycle 2:[^\r\n]*$variable=1\b" -or
-            $binding -notmatch "(?im)^\s+key=ctrl alt $($shortcut.Key)\s*$") {
-            throw "XXMI did not register both values for $($shortcut.Section)."
-        }
+    # Drive the same hit tests and renderer as the live menu with deterministic pointer input.
+    $menuIni = $source.Replace('o0 = set_viewport no_view_cache bb', 'o0 = set_viewport ref ResourceTestTarget')
+    $menuIni += @"
+
+[Constants]
+global `$menu_fixture_step = 0
+
+[ResourceTestTarget]
+
+[ShaderOverrideMenuFixture]
+hash = $fixtureHash
+post run = CommandListMenuFixture
+"@
+    $menuIni += @'
+
+[CommandListMenuFixture]
+ResourceTestTarget = ref o0
+$menu_scale_x = 1 / 512
+$menu_scale_y = 1 / 540
+'@
+    $steps = @(
+        @(-1, -1, 1), @(-1, -1, 0),
+        @(60, 20, 1), @(150, 68, 1), @(150, 68, 0),
+        @(150, 68, 1), @(150, 68, 0),
+        @(150, 108, 1), @(150, 108, 0),
+        @(18, 166, 1), @(260, 166, 1), @(340, 166, 1), @(340, 166, 0),
+        @(93, 214, 1), @(93, 214, 0),
+        @(243, 262, 1), @(243, 262, 0),
+        @(70, 306, 1), @(70, 306, 0), @(306, 23, 1)
+    )
+    $menuIni += "`n"
+    for ($index = 0; $index -lt $steps.Count; $index++) {
+        $testX, $testY, $testDown = $steps[$index]
+        $menuIni += ('{0} $menu_fixture_step == {1}' -f $(if ($index -eq 0) { 'if' } else { 'elif' }), $index) + "`n"
+        $menuIni += ('    $menu_x = {0}' -f $testX) + "`n"
+        $menuIni += ('    $menu_y = {0}' -f $testY) + "`n"
+        $menuIni += ('    $mouse_down = {0}' -f $testDown) + "`n"
     }
+    $menuIni += @'
+endif
+run = CommandListMenuInput
+run = CustomShaderMenu
+$mouse_was_down = $mouse_down
+$menu_fixture_step = $menu_fixture_step + 1
+'@
+    Set-Content $iniPath -Value $menuIni -Encoding ascii
+    & "./$exeName" 'Mods/ZZZ_FormShading' menu
+    $menuLog = Get-Content 'd3d11_log.txt' -Raw
+    if ($LASTEXITCODE -or $menuLog -match 'Unrecognised entry|Error compiling custom shader|Failed to load custom texture|WARNING: UNABLE TO PARSE KEY BINDING' -or
+        $menuLog -notmatch '(?im)^\s+key=VK_LBUTTON\s*$' -or $menuLog -notmatch '(?im)^\s+key=VK_MENU\s*$') {
+        Get-Content 'd3d11_log.txt' -Tail 330
+        throw 'XXMI menu fixture failed.'
+    }
+    Set-Content $iniPath -Value $source -Encoding ascii
 
     Copy-Item $traceSource Mods/ -Recurse -Force
     $traceIni = 'Mods/ZZZ_FormShading_Trace/FormShadingTrace.ini'

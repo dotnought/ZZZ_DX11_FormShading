@@ -289,6 +289,59 @@ void checkForm(const std::vector<Pixel>& image, const Pixel& sourceColor)
     }
 }
 
+void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
+{
+    std::vector<Pixel> frame;
+    const auto draw = [&] {
+        fixture.context->Draw(3, 0);
+        frame = fixture.readColor(output);
+    };
+    const auto at = [&](unsigned x, unsigned y) {
+        return frame[((136 + y) * Height / 540) * Width + (24 + x) * Width / 512];
+    };
+    const auto accent = [&](unsigned x, unsigned y) {
+        const Pixel p = at(x, y);
+        return p[1] > 0.62f && p[1] - p[0] > 0.25f && p[2] < 0.9f;
+    };
+
+    draw();
+    check(accent(19, 19) && at(150, 180) == Color, "collapsed launcher was not drawn");
+    draw();
+    draw();
+    check(at(150, 180)[1] < 0.4f, "clicking the launcher did not open the menu");
+    check(accent(280, 69) && !accent(280, 109), "switch defaults are incorrect");
+    draw();
+    check(accent(280, 69), "a held click toggled another control");
+    draw();
+    draw();
+    check(!accent(280, 69), "form shading switch did not turn off");
+    draw();
+    draw();
+    check(accent(280, 69) && accent(280, 109), "Shading View did not enable both switches");
+    draw();
+    draw();
+    check(!accent(220, 166), "intensity slider did not reach zero");
+    draw();
+    check(accent(220, 166) && !accent(300, 166), "intensity slider did not follow the pointer");
+    draw();
+    check(accent(309, 166), "intensity slider did not clamp at the end");
+    draw();
+    draw();
+    check(!accent(120, 214), "directional slider did not respond");
+    draw();
+    draw();
+    check(accent(220, 262), "grazing slider did not respond");
+    draw();
+    draw();
+    for (unsigned y : {166u, 214u, 262u})
+        check(accent(140, y) && !accent(220, y), "reset did not restore slider defaults");
+    draw();
+    draw();
+    check(at(150, 180) == Color && accent(19, 19), "close did not return to the launcher");
+    check(at(19, 19)[3] == Color[3], "menu draw changed scene alpha");
+    std::cout << "XXMI WARP menu passed clicks, live drags, clamping, reset and close.\n";
+}
+
 int main(int argc, char** argv) try
 {
     const auto taa = compileFixture();
@@ -314,7 +367,7 @@ int main(int argc, char** argv) try
     const auto depth = fixture.texture(DXGI_FORMAT_R32G8X24_TYPELESS, SRV | D3D11_BIND_DEPTH_STENCIL,
                                        depthData.data(), Width * sizeof(DepthPixel));
     const auto motion = fixture.texture(DXGI_FORMAT_R10G10B10A2_UNORM, SRV);
-    const bool usePackedColor = mode != "native" && mode != "legacy-color";
+    const bool usePackedColor = mode != "native" && mode != "legacy-color" && mode != "menu";
     const auto colorFormat = usePackedColor ? DXGI_FORMAT_R11G11B10_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
     const auto& sourceColor = usePackedColor ? PackedColor : Color;
     const auto color = fixture.texture(colorFormat, SRV | RTV);
@@ -356,6 +409,11 @@ int main(int argc, char** argv) try
         context->Draw(3, 0);
         return fixture.readColor(output.Get());
     };
+
+    if (mode == "menu") {
+        checkMenu(fixture, output.Get());
+        return 0;
+    }
 
     if (mode == "native") {
         const auto shaded = drawNative({1, 1, 1, 0});

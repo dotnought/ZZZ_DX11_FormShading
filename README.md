@@ -6,19 +6,28 @@ A native DirectX 11, INI and HLSL mod for Zenless Zone Zero. It reconstructs sur
 
 Extract the ZIP so that `FormShading.ini` is in `ZZMI/Mods/ZZZ_FormShading/`. Launch the game in DX11 with **Temporal Anti-Aliasing (TAA)** selected. This preview targets XXMI 1.3.3 and ZZMI 1.5.2. Use the game's stock TAA for the first comparison. The Sharper TAA INI replacement can submit the TAA draw from its own command list and has an unverified ordering interaction.
 
+## In-game menu
+
+Show the game's cursor (hold **Left Alt** with the default controls), then
+click **Form Shading** on the left side of the screen.
+
 | Control | Effect |
 | --- | --- |
-| Ctrl+Alt+F7 | Form shading on or off |
-| Ctrl+Alt+F8 | Grayscale Shading View on or off |
-| `$strength` | Overall intensity |
-| `$directional` | Directional shading intensity |
-| `$grazing` | Grazing-angle shading intensity |
+| Form shading | Turns the effect on or off. Turning it off also exits Shading View. |
+| Shading View | Shows the same form factor in grayscale. |
+| Intensity | Scales the overall effect. |
+| Directional light | Controls the strength of the directional gradient. |
+| Grazing angle | Controls darkening as surfaces turn away from the camera. |
+| Reset sliders | Restores all three strengths to 1.00. |
 
-All three intensities default to 1.0 and accept 0.0–2.0. Edit them in `FormShading.ini` and use ZZMI's normal config reload. After switching modes, allow the game's TAA history a moment to settle. The controls can be used without restarting the game. To uninstall, remove the mod folder.
+Click or drag a slider to set it between 0.00 and 2.00. Settings are saved
+through ZZMI. Give the game's TAA history a moment to settle when switching
+modes. Press F10 after replacing an older copy. To uninstall, remove the mod
+folder.
 
 ## Verification
 
-The Windows workflow compiles both shipped shaders as Shader Model 5.0 and renders them on D3D11 WARP. It exercises the same install INI against the released XXMI DLL, using a synthetic draw with the TAA resource bindings and packed HDR format observed in the live DX11 capture. Test-only substitutions select the fixture shader hash and configuration. Packaging follows the tests in the same workflow.
+The Windows workflow compiles both shipped shaders as Shader Model 5.0 and renders them on D3D11 WARP. It exercises the same install INI against the released XXMI DLL, using a synthetic draw with the TAA resource bindings and packed HDR format observed in the live DX11 capture. Test-only substitutions select the fixture shader hash and configuration. The menu fixture drives click and drag through the shipped command lists and checks the rendered switches and sliders. Packaging follows the tests in the same workflow.
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
