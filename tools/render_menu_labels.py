@@ -25,5 +25,5 @@ label("Grazing angle", 18, 235, 14)
 label("Reset sliders", 28, 303, 13)
 label("Form Shading", 36, 354, 15, "Bold")
 for index, glyph in enumerate("0123456789."):
-    label(glyph, index * 11 + 5.5, 386, 13, anchor="mt")
+    label(glyph, index * 11 + 5.5, 397, 13, anchor="ms")
 image.save(output, optimize=True)
