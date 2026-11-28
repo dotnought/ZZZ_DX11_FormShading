@@ -329,65 +329,52 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
     };
 
     draw();
-    check(at(19, 19) == Color && at(150, 180) == Color, "closed menu left a launcher");
+    check(at(19, 19) == Color, "pointer input reopened the closed menu");
     draw();
-    check(at(19, 19) == Color, "pointer input opened the closed menu");
-    draw();
-    check(at(150, 180)[1] < 0.4f, "shortcut action did not open the menu");
-    check(accent(280, 69) && !accent(280, 109), "switch defaults are incorrect");
+    check(at(150, 180)[1] < 0.4f && accent(275, 105), "shortcut did not open the effect list");
     check(at(19, 19)[3] == Color[3], "menu draw changed scene alpha");
     draw();
-    check(!accent(280, 69), "form shading switch did not turn off");
+    check(accent(135, 181) && !accent(235, 181), "Form Shading settings did not expand");
     draw();
     draw();
-    check(accent(280, 69) && accent(280, 109), "Shading View did not enable both switches");
+    check(accent(275, 181), "intensity could not be adjusted");
     draw();
     draw();
-    check(!accent(220, 166), "intensity slider did not reach zero");
-    draw();
-    check(accent(220, 166) && !accent(300, 166), "intensity slider did not follow the pointer");
-    draw();
-    check(accent(309, 166), "intensity slider did not clamp at the end");
+    check(!accent(275, 105) && at(150, 265)[1] < 0.4f, "form toggle did not turn off");
     draw();
     draw();
-    check(!accent(120, 214), "directional slider did not respond");
+    check(accent(275, 105) && !accent(234, 181), "reenabling expanded an effect");
     draw();
     draw();
-    check(accent(220, 262), "grazing slider did not respond");
+    check(accent(275, 181), "reenabling discarded intensity");
     draw();
     draw();
-    check(!accent(100, 347), "saturation slider did not reach zero");
-    draw();
-    check(accent(235, 347), "saturation slider did not follow the pointer");
+    check(accent(135, 181) && !accent(235, 181), "individual reset did not restore intensity");
     draw();
     draw();
-    check(accent(260, 395), "contrast slider did not respond");
+    check(accent(275, 309), "Exposure enable did not work");
     draw();
     draw();
-    for (unsigned y : {166u, 214u, 262u, 347u, 395u})
-        check(accent(140, y) && !accent(220, y), "reset did not restore slider defaults");
+    check(accent(135, 351) && !accent(235, 351) && accent(135, 181), "two groups could not stay open");
     draw();
     draw();
-    check(at(19, 19) == Color && at(150, 180) == Color, "shortcut action did not hide the entire menu");
+    check(accent(319, 446) && at(150, 464)[1] < 0.4f, "scrollbar did not scroll within the panel");
     draw();
-    check(at(150, 180)[1] < 0.4f, "shortcut action did not reopen the menu");
+    draw();
+    check(!accent(151, 65), "global bypass did not switch off");
+    draw();
+    draw();
+    check(accent(151, 65) && accent(275, 105) && !accent(275, 139), "reset all did not restore defaults");
     draw();
     draw();
     draw();
-    check(at(10, 60) == Color && accent(280, 69, 78, 162), "drag did not move the title bar and panel together");
+    check(at(10, 60) == Color && accent(275, 105, 78, 162), "drag did not move the title and effects");
     draw();
-    check(accent(280, 69, 78, 162), "panel position did not hold after release");
-    draw();
-    draw();
-    check(accent(280, 69, 176, 172), "panel went past the window edge");
-    draw();
-    draw();
-    check(!accent(280, 69, 176, 172) && !accent(280, 109, 176, 172),
-          "switch hit boxes did not follow the moved panel");
-    std::cout << "XXMI WARP menu passed shortcut actions, color controls, reset, title drag and bounds.\n";
+    check(at(19, 19, 78, 162) == Color, "shortcut did not close the entire menu");
+    std::cout << "XXMI WARP menu passed shortcut, toggles, multiple groups, sliders, reset, scroll, and drag.\n";
 }
 
-void checkWorldColor(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader* hud, bool srgb)
+void checkWorldColor(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader* hud, bool srgb, bool persisted)
 {
     const auto code = compileWorldTransfer();
     ComPtr<ID3D11PixelShader> transfer;
@@ -459,6 +446,13 @@ void checkWorldColor(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader
     check(neutral[chroma][2] > neutral[chroma][1] && neutral[chroma][1] > neutral[chroma][0] &&
           close(neutral[chroma][3], 0.375f), "native color fixture is incorrect");
 
+    if (persisted) {
+        const float reference = 1.055f * std::pow(0.20f, 1.0f / 2.4f) - 0.055f;
+        check(close(neutral[shadow][0], reference), "persistent exposure value or toggle was not restored");
+        std::cout << "XXMI restored persisted effect enable and EV.\n";
+        return;
+    }
+
     drawHud();
     const auto grayscale = drawWorld();
     const auto& base = neutral[chroma];
@@ -490,6 +484,36 @@ void checkWorldColor(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader
     }
     drawHud();
     check(drawWorld() == neutral, "Shading View was color graded");
+    drawHud();
+    check(drawWorld() == neutral, "global disable left grading active");
+    drawHud();
+    check(drawWorld() == neutral, "disabled effects used their retained values");
+    drawHud();
+    check(drawWorld()[shadow][0] > neutral[shadow][0] + 0.04f, "positive EV did not lift the scene");
+    drawHud();
+    check(drawWorld()[middle][0] > neutral[middle][0] + 0.09f, "gamma did not lift midtones");
+    drawHud();
+    const auto vibrant = drawWorld();
+    check(vibrant[chroma][2] - vibrant[chroma][0] > base[2] - base[0] &&
+          vibrant[middle] == neutral[middle], "vibrance failed to boost chroma or preserve gray");
+    drawHud();
+    const auto balance = drawWorld();
+    check(balance[middle][0] > neutral[middle][0] && balance[middle][1] > neutral[middle][1] &&
+          balance[middle][2] < neutral[middle][2], "warmth and tint did not adjust channel balance");
+    drawHud();
+    const auto ranges = drawWorld();
+    check(ranges[shadow][0] > neutral[shadow][0] && ranges[highlight][0] < neutral[highlight][0],
+          "highlights and shadows did not adjust opposite luma ranges");
+    drawHud();
+    const auto curves = drawWorld();
+    check(curves[shadow][0] < neutral[shadow][0] && curves[middle][0] > neutral[middle][0],
+          "levels and midtone transfer did not respond");
+    drawHud();
+    const auto sharpened = drawWorld();
+    const unsigned edge = 40 * Width + 63;
+    check(sharpened[edge][0] < neutral[edge][0] && sharpened[middle] == neutral[middle] &&
+          sharpened[40 * Width + 8] == neutral[40 * Width + 8] && sharpened[edge][3] == neutral[edge][3],
+          "CAS did not sharpen the edge or preserve flat areas, viewport boundary and alpha");
     std::cout << "XXMI WARP color passed neutral, saturation, contrast, HUD, alpha and Shading View ("
               << (srgb ? "sRGB" : "UNORM") << ").\n";
 }
@@ -513,8 +537,8 @@ int main(int argc, char** argv) try
             "create fullscreen VS");
     checkHr(fixture.device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &ps),
             "create PS");
-    if (mode == "color-unorm" || mode == "color-srgb") {
-        checkWorldColor(fixture, vs.Get(), ps.Get(), mode == "color-srgb");
+    if (mode == "color-unorm" || mode == "color-srgb" || mode == "color-persisted") {
+        checkWorldColor(fixture, vs.Get(), ps.Get(), mode != "color-unorm", mode == "color-persisted");
         return 0;
     }
 

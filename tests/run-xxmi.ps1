@@ -83,8 +83,47 @@ elif $color_fixture_step == 2
 elif $color_fixture_step == 3
     $saturation = 2
     $contrast = 0.5
-else
+elif $color_fixture_step == 4
+    $enabled = 1
     $shading_view = 1
+elif $color_fixture_step == 5
+    $shading_view = 0
+    $suite_enabled = 0
+elif $color_fixture_step == 6
+    $suite_enabled = 1
+    $saturation_on = 0
+    $contrast_on = 0
+elif $color_fixture_step == 7
+    $exposure_on = 1
+    $exposure = 1
+elif $color_fixture_step == 8
+    $exposure_on = 0
+    $gamma_on = 1
+    $gamma = 2
+elif $color_fixture_step == 9
+    $gamma_on = 0
+    $vibrance_on = 1
+    $vibrance = 1
+elif $color_fixture_step == 10
+    $vibrance_on = 0
+    $balance_on = 1
+    $temperature = 0.6
+    $tint = 0.6
+elif $color_fixture_step == 11
+    $balance_on = 0
+    $ranges_on = 1
+    $highlights = -1
+    $shadows = 1
+elif $color_fixture_step == 12
+    $ranges_on = 0
+    $curves_on = 1
+    $black_point = 0.15
+    $white_point = 0.9
+    $midtones = 0.4
+elif $color_fixture_step == 13
+    $curves_on = 0
+    $cas_on = 1
+    $sharpness = 1
 endif
 '@
     Set-Content $iniPath -Value $colorIni -Encoding ascii
@@ -117,18 +156,20 @@ $menu_scale_x = 1 / 512
 $menu_scale_y = 1 / 640
 '@
     $steps = @(
-        @(-1, -1, 0), @(60, 20, 1), @(-1, -1, 0, 1),
-        @(150, 68, 1), @(150, 68, 0),
-        @(150, 108, 1), @(150, 108, 0),
-        @(18, 166, 1), @(260, 166, 1), @(340, 166, 1), @(340, 166, 0),
-        @(93, 214, 1), @(93, 214, 0),
-        @(243, 262, 1), @(243, 262, 0),
-        @(18, 347, 1), @(270, 347, 1), @(270, 347, 0),
-        @(300, 395, 1), @(300, 395, 0),
-        @(70, 437, 1), @(70, 437, 0),
-        @(60, 20, 0, 1), @(-1, -1, 0, 1), @(-1, -1, 0),
+        @(60, 20, 1), @(-1, -1, 0, 1),
+        @(40, 105, 1), @(40, 105, 0),
+        @(298, 181, 1), @(298, 181, 0),
+        @(280, 105, 1), @(280, 105, 0),
+        @(280, 105, 1), @(280, 105, 0),
+        @(40, 105, 1), @(40, 105, 0),
+        @(55, 275, 1), @(55, 275, 0),
+        @(280, 309, 1), @(280, 309, 0),
+        @(40, 309, 1), @(40, 309, 0),
+        @(320, 446, 1), @(320, 446, 0),
+        @(155, 66, 1), @(155, 66, 0),
+        @(250, 66, 1), @(250, 66, 0),
         @(120, 24, 1), @(174, 50, 1), @(174, 50, 0),
-        @(174, 50, 1), @(430, 439, 1), @(430, 439, 0), @(302, 106, 1)
+        @(-1, -1, 0, 1)
     )
     $menuIni += "`n"
     for ($index = 0; $index -lt $steps.Count; $index++) {
@@ -153,6 +194,24 @@ $menu_fixture_step = $menu_fixture_step + 1
         $menuLog -notmatch '(?im)^\s+key=ctrl alt VK_OEM_COMMA\s*$') {
         Get-Content 'd3d11_log.txt' -Tail 330
         throw 'XXMI menu fixture failed.'
+    }
+    # XXMI restores persisted values from the same user config used by ZZMI.
+    @'
+[Constants]
+$\ZZZFormShading\enabled = 0
+$\ZZZFormShading\contrast_on = 0
+$\ZZZFormShading\exposure_on = 1
+$\ZZZFormShading\exposure = 1
+'@ | Set-Content 'd3dx_user.ini' -Encoding ascii
+    try {
+        Set-Content $iniPath -Value ($source.Replace('1da80a4543267137', $colorHash)) -Encoding ascii
+        & "./$exeName" 'Mods/ZZZ_FormShading' color-persisted
+        if ($LASTEXITCODE) {
+            Get-Content 'd3d11_log.txt' -Tail 220
+            throw 'XXMI did not restore persisted effect settings.'
+        }
+    } finally {
+        Remove-Item 'd3dx_user.ini'
     }
     Set-Content $iniPath -Value $source -Encoding ascii
 
