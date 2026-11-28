@@ -29,6 +29,7 @@ unbuffered = 1
 [System]
 allow_check_interface = 1
 config_initialization_delay = -1
+settings_auto_save_interval = 0
 
 [Rendering]
 shader_hash = 3dmigoto
@@ -169,6 +170,9 @@ $menu_scale_y = 1 / 640
         @(155, 66, 1), @(155, 66, 0),
         @(250, 66, 1), @(250, 66, 0),
         @(120, 24, 1), @(174, 50, 1), @(174, 50, 0),
+        @(334, 165, 1), @(334, 165, 0),
+        @(94, 165, 1), @(94, 165, 0),
+        @(260, 207, 1), @(260, 207, 0),
         @(-1, -1, 0, 1)
     )
     $menuIni += "`n"
@@ -195,14 +199,12 @@ $menu_fixture_step = $menu_fixture_step + 1
         Get-Content 'd3d11_log.txt' -Tail 330
         throw 'XXMI menu fixture failed.'
     }
-    # XXMI restores persisted values from the same user config used by ZZMI.
-    @'
-[Constants]
-$\ZZZFormShading\enabled = 0
-$\ZZZFormShading\contrast_on = 0
-$\ZZZFormShading\exposure_on = 1
-$\ZZZFormShading\exposure = 1
-'@ | Set-Content 'd3dx_user.ini' -Encoding ascii
+    # Verify the values written after real menu input through XXMI's present hook.
+    $settings = Get-Content 'd3dx_user.ini' -Raw
+    if ($settings -notmatch '(?im)^\$\\zzzformshading\\exposure_on = 1\s*$' -or
+        $settings -notmatch '(?im)^\$\\zzzformshading\\exposure = 1\s*$') {
+        throw 'XXMI did not save the menu effect toggle and EV.'
+    }
     try {
         Set-Content $iniPath -Value ($source.Replace('1da80a4543267137', $colorHash)) -Encoding ascii
         & "./$exeName" 'Mods/ZZZ_FormShading' color-persisted

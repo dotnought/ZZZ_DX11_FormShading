@@ -1,23 +1,16 @@
-ZZZ Form Shading and Color for DirectX 11
+ZZZ DX11 Graphics
 
-Extract ZZZ_FormShading into your ZZMI Mods folder. Launch ZZZ in DirectX 11
-with Temporal Anti-Aliasing (TAA) enabled. Requires ZZMI with XXMI 1.3.3 or
-later. Use stock TAA for the first comparison.
+Replace the ZZZ_FormShading folder in ZZMI/Mods. Launch the game in
+DirectX 11 with stock Temporal Anti-Aliasing (TAA), or press F10 to reload
+the mod in an existing session. Requires ZZMI with XXMI 1.3.3 or later.
 
-Press Ctrl+Alt+Comma to open or close the panel. Use the game's cursor
-to drag the title bar or adjust the controls.
+Ctrl+Alt+Comma opens and closes the panel. Use the game's cursor to drag
+the title bar, click an effect's switch, or open its settings by name.
+Drag the scrollbar on the right to reach the rest of a long list.
 
-Drag Intensity, Directional light, Grazing angle, Saturation, and Contrast
-from 0.00 to 2.00. Reset sliders restores 1.00. ZZMI saves your settings
-and panel position.
+The global Enable effects switch bypasses the suite. An effect's Reset
+button restores its sliders. Reset all restores the initial switches and
+values. ZZMI saves your effects, settings, and panel position.
 
-Saturation and Contrast grade the world before the game's HUD. Both start
-neutral at 1.00 and work with Form shading off. Shading View temporarily
-bypasses the color grade.
-
-The mod starts enabled with Shading View off. Allow the game's TAA history
-a moment to settle after changing modes. Press F10 in game after replacing
-an older copy in the Mods folder.
-
-This build targets the DX11 TAA resolve and world transfer observed in
-the live capture.
+Shading View is in the Form Shading settings. It bypasses color grading
+and CAS while active. The color adjustments and CAS run before the HUD.

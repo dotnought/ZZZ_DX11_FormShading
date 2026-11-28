@@ -46,10 +46,20 @@ through a UNORM view. On an sRGB render target it converts the graded RGB
 to linear before the target encodes it. The pass writes RGB only. The
 following HUD draws use the game's original bindings.
 
-Saturation uses display-space luma. Positive contrast uses a smooth curve
-with fixed black and white endpoints. Neutral controls skip the copy and
-the draw entirely. Shading View bypasses the grade. The color pass runs
-once per frame and leaves TAA input and history outside its scope.
+The pass uses this order: CAS, linear SDR EV and temperature/tint,
+then display-space gamma, highlight/shadow ranges, tone curves, vibrance,
+saturation and contrast. EV scales the linearized SDR output by 2 to the
+power of EV. Positive contrast retains the existing fixed-endpoint curve.
+Vibrance weights the luma-to-RGB blend toward low relative chroma. Levels
+remap black and white before the smooth midtone curve.
+
+The five-tap sharpen-only CAS adaptation samples the same snapshot in
+linear light before color adjustments. It clamps taps to the native
+viewport and scales to AMD's lower-ringing weight. The AMD MIT notice ships
+with the mod. Disabled effects receive neutral values, and corresponding
+branches skip their work. Neutral settings and global bypass skip the copy
+and draw entirely. Shading View bypasses this pass. The pass runs once per
+frame. [AMD FidelityFX CAS](https://gpuopen.com/fidelityfx-cas/) · [SweetFX vibrance](https://github.com/CeeJayDK/SweetFX/blob/master/Shaders/SweetFX/Vibrance.fx) · [SweetFX levels](https://github.com/CeeJayDK/SweetFX/blob/master/Shaders/SweetFX/Levels.fx) · [Filament exposure](https://google.github.io/filament/Filament.html#imagingpipeline/physicallybasedcamera) · [sRGB transfer](https://www.w3.org/TR/css-color-4/#color-conversion-code)
 
 ## Optional diagnostics
 

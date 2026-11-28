@@ -1,6 +1,6 @@
 # ZZZ DX11 Form Shading
 
-A native DirectX 11, INI and HLSL mod for Zenless Zone Zero. It reconstructs surface orientation from scene depth and adds soft directional and grazing-angle shading across visible geometry. Shading View displays the same shading factor in grayscale. Saturation and contrast adjust the rendered world before the game draws its HUD.
+A native DirectX 11 graphics mod for Zenless Zone Zero. Form Shading runs before the game's TAA resolve. The color effects and CAS run on the resolved world before the HUD.
 
 ## Install
 
@@ -8,26 +8,31 @@ Extract the ZIP so that `FormShading.ini` is in `ZZMI/Mods/ZZZ_FormShading/`. La
 
 ## In-game menu
 
-Press **Ctrl+Alt+Comma** to open or close the panel. Use the game's cursor
-to adjust the controls or drag the title bar.
+Press **Ctrl+Alt+Comma** to open or close the panel. Drag the title bar to
+move it. Use the switch on the right of each effect to enable it, and click
+the effect's name to expand its settings. Drag the scrollbar on the right
+when the list extends past the panel.
 
-| Control | Effect |
+Disabling an effect collapses it and retains its settings. **Enable effects**
+bypasses the suite while retaining settings. **Reset** restores the current
+effect's controls. **Reset all** restores the initial switches and slider
+values. ZZMI saves the enabled states, settings, and panel position.
+
+| Effect | Controls |
 | --- | --- |
-| Form shading | Turns the effect on or off. Turning it off also exits Shading View. |
-| Shading View | Shows the same form factor in grayscale. |
-| Intensity | Scales the overall effect. |
-| Directional light | Controls the strength of the directional gradient. |
-| Grazing angle | Controls darkening as surfaces turn away from the camera. |
-| Saturation | Controls color intensity. At 0.00 the scene is grayscale. |
-| Contrast | Controls the difference between shadows and highlights. |
-| Reset sliders | Restores all five sliders to 1.00. |
+| Form Shading | Intensity, Directional light, Grazing angle, Shading View |
+| Exposure | −3 to +3 EV on the rendered SDR scene |
+| Contrast | 0.00 to 2.00, neutral at 1.00 |
+| Saturation | 0.00 to 2.00, neutral at 1.00 |
+| Vibrance | −1.00 to +1.00, weighted toward muted colors |
+| Gamma | 0.50 to 2.00, neutral at 1.00 |
+| Temperature and Tint | Warm/cool and green/magenta balance |
+| Highlights and Shadows | Independent light and dark tonal adjustments |
+| Tone Curves | Black point, white point, and midtones |
+| CAS Sharpening | 0.00 to 1.00 |
 
-Click or drag a slider to set it between 0.00 and 2.00. Both color sliders
-are neutral at 1.00 and work independently of form shading. Shading View
-temporarily bypasses color adjustments. ZZMI saves your settings and panel
-position. Give the game's TAA history a moment to settle when switching
-shading modes. Press F10 after replacing an older copy. To uninstall,
-remove the mod folder.
+Shading View shows the form factor in grayscale and temporarily bypasses
+grading and CAS. Press F10 after replacing an older copy.
 
 ## Verification
 
@@ -37,7 +42,8 @@ XXMI DLL, with synthetic draws for the packed-HDR TAA resolve and the
 subsequent indexed world transfer. The color fixture checks the output
 with UNORM and sRGB views, including a HUD draw that follows the graded
 world. The menu fixture drives click and drag through the shipped
-command lists and checks the rendered switches and sliders. Packaging
+command lists and checks toggles, nested controls, resets and scrolling.
+The settings fixture loads a saved effect toggle and EV value through XXMI. Packaging
 follows the tests in the same workflow.
 
 ```powershell

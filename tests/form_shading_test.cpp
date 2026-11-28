@@ -107,19 +107,50 @@ struct Fixture {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
 
-    explicit Fixture(bool useXXMI)
+    ComPtr<IDXGISwapChain> swapChain;
+    HWND window = nullptr;
+
+    explicit Fixture(bool useXXMI, bool withSwapChain)
     {
         auto create = &D3D11CreateDevice;
+        HMODULE module = nullptr;
         if (useXXMI) {
             const auto wrapper = fs::absolute("d3d11.dll");
-            const HMODULE module = LoadLibraryExW(wrapper.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+            module = LoadLibraryExW(wrapper.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
             check(module != nullptr, "load released XXMI DLL");
             create = reinterpret_cast<decltype(create)>(GetProcAddress(module, "D3D11CreateDevice"));
             check(create != nullptr, "find XXMI D3D11CreateDevice");
         }
         const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
-        checkHr(create(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1, D3D11_SDK_VERSION,
-                       &device, nullptr, &context), "create WARP D3D11 device");
+        if (withSwapChain) {
+            const auto createWithSwapChain = reinterpret_cast<decltype(&D3D11CreateDeviceAndSwapChain)>(
+                GetProcAddress(module, "D3D11CreateDeviceAndSwapChain"));
+            check(createWithSwapChain != nullptr, "find XXMI swap-chain entry point");
+            window = CreateWindowExW(0, L"STATIC", L"ZZMI fixture", WS_OVERLAPPEDWINDOW,
+                                     0, 0, Width, Height, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            check(window != nullptr, "create fixture window");
+            DXGI_SWAP_CHAIN_DESC desc{};
+            desc.BufferDesc.Width = Width;
+            desc.BufferDesc.Height = Height;
+            desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            desc.SampleDesc.Count = 1;
+            desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+            desc.BufferCount = 1;
+            desc.OutputWindow = window;
+            desc.Windowed = TRUE;
+            checkHr(createWithSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1,
+                   D3D11_SDK_VERSION, &desc, &swapChain, &device, nullptr, &context), "create fixture swap chain");
+        } else {
+            checkHr(create(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &level, 1, D3D11_SDK_VERSION,
+                           &device, nullptr, &context), "create WARP D3D11 device");
+        }
+    }
+
+    ~Fixture()
+    {
+        swapChain.Reset();
+        if (window)
+            DestroyWindow(window);
     }
 
     ComPtr<ID3D11Texture2D> texture(DXGI_FORMAT format, UINT flags, const void* data = nullptr, UINT pitch = 0)
@@ -369,8 +400,10 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
     draw();
     draw();
     check(at(10, 60) == Color && accent(275, 105, 78, 162), "drag did not move the title and effects");
-    draw();
+    for (unsigned step = 0; step < 7; ++step)
+        draw();
     check(at(19, 19, 78, 162) == Color, "shortcut did not close the entire menu");
+    checkHr(fixture.swapChain->Present(0, 0), "present and save menu settings");
     std::cout << "XXMI WARP menu passed shortcut, toggles, multiple groups, sliders, reset, scroll, and drag.\n";
 }
 
@@ -506,8 +539,12 @@ void checkWorldColor(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader
           "highlights and shadows did not adjust opposite luma ranges");
     drawHud();
     const auto curves = drawWorld();
-    check(curves[shadow][0] < neutral[shadow][0] && curves[middle][0] > neutral[middle][0],
-          "levels and midtone transfer did not respond");
+    for (unsigned p : {shadow, middle, highlight}) {
+        const float level = std::clamp((neutral[p][0] - 0.15f) / 0.75f, 0.0f, 1.0f);
+        const float gain = std::exp2(0.8f);
+        check(close(curves[p][0], gain * level / (1 + (gain - 1) * level)),
+              "levels and midtone transfer did not respond");
+    }
     drawHud();
     const auto sharpened = drawWorld();
     const unsigned edge = 40 * Width + 63;
@@ -527,7 +564,7 @@ int main(int argc, char** argv) try
         std::cout << std::hex << std::setw(16) << std::setfill('0') << fixtureHash(shader.Get()) << '\n';
         return 0;
     }
-    Fixture fixture(mode != "native");
+    Fixture fixture(mode != "native", mode == "menu");
     const auto vsCode = compileFile(fs::path(argv[1]) / "FullscreenVS.hlsl", "vs_5_0");
     const auto psCode = mode == "native"
         ? compileFile(fs::path(argv[1]) / "FormShading.hlsl", "ps_5_0") : taa;
