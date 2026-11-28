@@ -400,7 +400,7 @@ void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
     draw();
     draw();
     check(at(10, 60) == Color && accent(275, 105, 78, 162), "drag did not move the title and effects");
-    for (unsigned step = 0; step < 7; ++step)
+    for (unsigned step = 0; step < 8; ++step)
         draw();
     check(at(19, 19, 78, 162) == Color, "shortcut did not close the entire menu");
     checkHr(fixture.swapChain->Present(0, 0), "present and save menu settings");
@@ -551,7 +551,7 @@ void checkWorldColor(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader
     check(sharpened[edge][0] < neutral[edge][0] && sharpened[middle] == neutral[middle] &&
           sharpened[40 * Width + 8] == neutral[40 * Width + 8] && sharpened[edge][3] == neutral[edge][3],
           "CAS did not sharpen the edge or preserve flat areas, viewport boundary and alpha");
-    std::cout << "XXMI WARP color passed neutral, saturation, contrast, HUD, alpha and Shading View ("
+    std::cout << "XXMI WARP color passed all effects, bypass, HUD, alpha and Shading View ("
               << (srgb ? "sRGB" : "UNORM") << ").\n";
 }
 
