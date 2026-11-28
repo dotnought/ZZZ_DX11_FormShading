@@ -74,7 +74,7 @@ def write_ini(sections):
 
 
 def generate():
-    title = row("Graphics", 18, 7, 20, "Bold")
+    title = row("ZZZ Graphics Suite", 18, 7, 20, "Bold")
     global_label = row("Enable effects", 24, 8, 14)
     reset_all = row("Reset all", 229, 8, 14)
     reset = row("Reset", 31, 9, 13)
