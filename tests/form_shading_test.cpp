@@ -153,11 +153,12 @@ struct Fixture {
             DestroyWindow(window);
     }
 
-    ComPtr<ID3D11Texture2D> texture(DXGI_FORMAT format, UINT flags, const void* data = nullptr, UINT pitch = 0)
+    ComPtr<ID3D11Texture2D> texture(DXGI_FORMAT format, UINT flags, const void* data = nullptr, UINT pitch = 0,
+                                   UINT width = Width, UINT height = Height)
     {
         D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = Width;
-        desc.Height = Height;
+        desc.Width = width;
+        desc.Height = height;
         desc.MipLevels = desc.ArraySize = 1;
         desc.Format = format;
         desc.SampleDesc.Count = 1;
@@ -202,11 +203,11 @@ struct Fixture {
         context->CopyResource(staging.Get(), texture);
         D3D11_MAPPED_SUBRESOURCE mapping{};
         checkHr(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapping), "read rendered pixels");
-        std::vector<Pixel> result(Width * Height);
-        for (unsigned row = 0; row < Height; ++row) {
+        std::vector<Pixel> result(desc.Width * desc.Height);
+        for (unsigned row = 0; row < desc.Height; ++row) {
             const auto* source = static_cast<const std::uint8_t*>(mapping.pData) + row * mapping.RowPitch;
-            for (unsigned x = 0; x < Width; ++x) {
-                auto& pixel = result[row * Width + x];
+            for (unsigned x = 0; x < desc.Width; ++x) {
+                auto& pixel = result[row * desc.Width + x];
                 if (desc.Format == DXGI_FORMAT_R11G11B10_FLOAT) {
                     const unsigned packed = reinterpret_cast<const std::uint32_t*>(source)[x];
                     pixel = {
@@ -342,6 +343,80 @@ void checkForm(const std::vector<Pixel>& image, const Pixel& sourceColor)
         check(pixel[0] == pixel[1] * 0.5f && std::abs(pixel[2] - pixel[1] * 2.0f) <= blueTolerance,
               "HDR modulation changed channel ratios");
     }
+}
+
+void checkCloseupSmoothing(Fixture& fixture, ID3D11VertexShader* vs, ID3D11PixelShader* ps)
+{
+    constexpr unsigned width = 416, height = 1080;
+    constexpr auto colorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    constexpr auto SRV = D3D11_BIND_SHADER_RESOURCE;
+    constexpr auto RTV = D3D11_BIND_RENDER_TARGET;
+    const auto depth = fixture.texture(DXGI_FORMAT_R32_FLOAT, SRV, nullptr, 0, width, height);
+    const auto color = fixture.texture(colorFormat, SRV | RTV, nullptr, 0, width, height);
+    const auto output = fixture.texture(colorFormat, RTV, nullptr, 0, width, height);
+    const auto depthView = fixture.srv(depth.Get(), DXGI_FORMAT_R32_FLOAT);
+    const auto colorView = fixture.srv(color.Get(), colorFormat);
+    const auto colorTarget = fixture.rtv(color.Get());
+    const auto outputTarget = fixture.rtv(output.Get());
+    const auto settings = params(fixture, {1, 1, 1, 0});
+
+    auto* ctx = fixture.context.Get();
+    ctx->ClearRenderTargetView(colorTarget.Get(), Color.data());
+    ID3D11ShaderResourceView* inputs[] = {depthView.Get(), nullptr, colorView.Get()};
+    ctx->PSSetShaderResources(0, 3, inputs);
+    auto* settingsView = settings.Get();
+    ctx->PSSetShaderResources(120, 1, &settingsView);
+    auto* target = outputTarget.Get();
+    ctx->OMSetRenderTargets(1, &target, nullptr);
+    ctx->VSSetShader(vs, nullptr, 0);
+    ctx->PSSetShader(ps, nullptr, 0);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const D3D11_VIEWPORT viewport{0, 0, width, height, 0, 1};
+    ctx->RSSetViewports(1, &viewport);
+
+    // A coarse cylinder with 29-pixel-wide faces on a close-up, 1080p frame.
+    // Render the analytic surface as a reference for the gradient across the faceted one.
+    std::vector<float> depthData(width * height);
+    const auto cylinder = [](float u) {
+        return 0.30f + 0.038f * std::sqrt(std::max(0.0f, 1.0f - u * u));
+    };
+    const auto render = [&](bool faceted) {
+        for (unsigned x = 0; x < width; ++x) {
+            const float across = (static_cast<float>(x) - 208) / 145;
+            float curved = 0.46f;
+            if (std::abs(across) < 1.0f) {
+                const float segment = std::floor(across * 5) * 0.2f;
+                const float a = cylinder(segment);
+                curved = faceted ? a + (cylinder(segment + 0.2f) - a) * (across - segment) * 5
+                                 : cylinder(across);
+            }
+            const float flat = x == 46 ? 0.61f : x < 84 ? 0.28f : 0.47f;
+            const float crease = 0.4f - 0.0025f * std::min(120.0f, std::abs(static_cast<float>(x) - 208));
+            for (unsigned y = 0; y < height; ++y)
+                depthData[y * width + x] = y < 360 ? flat : y < 720 ? curved : crease;
+        }
+        ctx->UpdateSubresource(depth.Get(), 0, nullptr, depthData.data(), width * sizeof(float), 0);
+        ctx->Draw(3, 0);
+        return fixture.readColor(output.Get());
+    };
+
+    const auto reference = render(false);
+    const auto facets = render(true);
+    const auto shade = [&](unsigned x, unsigned y) { return facets[y * width + x][1]; };
+    float squaredError = 0, maxStep = 0;
+    for (unsigned x = 110; x < 310; ++x) {
+        const float error = shade(x, 540) - reference[540 * width + x][1];
+        squaredError += error * error;
+        maxStep = std::max(maxStep, std::abs(shade(x + 1, 540) - shade(x, 540)));
+    }
+    const float rmse = std::sqrt(squaredError / 200);
+    std::cout << "Close-up cylinder gradient RMSE " << rmse << ", largest pixel step " << maxStep << ".\n";
+    check(rmse < 0.005f && maxStep < 0.006f, "close-up cylinder still shows large faceting steps");
+    check(shade(110, 540) - shade(310, 540) > 0.26f, "smoothing erased the directional gradient");
+    for (unsigned x : {44, 45, 46, 47, 48, 81, 82, 83, 84, 85, 86, 87})
+        check(shade(x, 200) == 1.0f, "wide smoothing outlined a flat depth break or thin foreground detail");
+    check(shade(62, 540) == 1.0f && shade(354, 540) == 1.0f, "wide smoothing bled into the background");
+    check(shade(207, 900) - shade(209, 900) > 0.30f, "wide smoothing blurred a sharp crease");
 }
 
 void checkMenu(Fixture& fixture, ID3D11Texture2D* output)
@@ -564,9 +639,10 @@ int main(int argc, char** argv) try
         std::cout << std::hex << std::setw(16) << std::setfill('0') << fixtureHash(shader.Get()) << '\n';
         return 0;
     }
-    Fixture fixture(mode != "native", mode == "menu");
+    const bool native = mode == "native" || mode == "smoothing";
+    Fixture fixture(!native, mode == "menu");
     const auto vsCode = compileFile(fs::path(argv[1]) / "FullscreenVS.hlsl", "vs_5_0");
-    const auto psCode = mode == "native"
+    const auto psCode = native
         ? compileFile(fs::path(argv[1]) / "FormShading.hlsl", "ps_5_0") : taa;
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
@@ -574,6 +650,10 @@ int main(int argc, char** argv) try
             "create fullscreen VS");
     checkHr(fixture.device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &ps),
             "create PS");
+    if (mode == "smoothing") {
+        checkCloseupSmoothing(fixture, vs.Get(), ps.Get());
+        return 0;
+    }
     if (mode == "color-unorm" || mode == "color-srgb" || mode == "color-persisted") {
         checkWorldColor(fixture, vs.Get(), ps.Get(), mode != "color-unorm", mode == "color-persisted");
         return 0;

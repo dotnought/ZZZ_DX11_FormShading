@@ -6,6 +6,8 @@ The in-game review of `eb13de4` found that the silhouette artifacts were almost 
 
 The port preserves the shared local slopes, eight depth-connected diagonal rings, perspective normal reconstruction, directional subtraction for head-on flats, and squared grazing factor. The live DX11 TAA depth stores the scene bottom-up, matching the DX12 reference. The original key direction and slope tie break apply in both paths. The thin-feature guard and the connectivity checks across each intervening pixel preserve the original silhouette handling. Contact AO had a separate visibility factor, so its disk gathers, weights and multiplication were removed. Shading View shows the form factor with the reference display mapping and a black clear-depth background.
 
+The DX11 shader adds a resolution-scaled outer window to soften visible mesh facets in close-ups. Each outer ring requires four connected paths with gentle changes in slope. The original near estimate supplies the remaining weight at depth breaks and sharper bends. The WARP fixture checks a faceted cylinder against its smooth counterpart and checks a sharp crease, a silhouette, and a thin foreground line at 1080p.
+
 ## Evidence and placement
 
 The uploaded DX11 frame from November 27, 2026 identifies draw 1534 as the

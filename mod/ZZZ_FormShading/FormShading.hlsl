@@ -23,11 +23,19 @@ float SurfaceSlope(int2 pixel, int2 axis, int2 limit, float center)
     return abs(backward) < abs(forward) ? backward : forward;
 }
 
-float2 SmoothFormSlope(int2 pixel, int2 limit, float center, float inverseCenter, float2 localSlope)
+float2 SmoothFormSlope(int2 pixel, int2 limit, float center, float inverseCenter, float2 localSlope, float raySpacing)
 {
+    static const int nearRadius = 8;
+    static const float scaleWeights[] = {0.22, 0.5, 0.8, 1.0, 1.0, 0.85, 0.6, 0.35};
+    const int radiusLimit = clamp((limit.y + 1 + 32) / 64, nearRadius, 24);
+    const int outerRings = radiusLimit - nearRadius;
+    const float falloff = 0.55 / max(outerRings, 1);
+    const float outerWeight = outerRings * (1.0 - 0.5 * falloff * (outerRings - 1));
     float2 correction = 0.0;
     float fullWeight = 0.32;
-    static const float scaleWeights[] = {0.22, 0.5, 0.8, 1.0, 1.0, 0.85, 0.6, 0.35};
+    float2 outerCorrection = 0.0;
+    float outerCoverage = 0.0;
+    float gentleSurface = 1.0;
     float4 connected = 1.0;
     float4 lastDepth = 0.0;
     float4 lastStep = float4(-1, 1, -1, 1) * localSlope.x
@@ -36,7 +44,7 @@ float2 SmoothFormSlope(int2 pixel, int2 limit, float center, float inverseCenter
     // Check every texel along the four diagonals. A wide sample cannot
     // contribute if a closer sample crossed an edge on the same path.
     [loop]
-    for (int radius = 1; radius <= 8; ++radius)
+    for (int radius = 1; radius <= radiusLimit; ++radius)
     {
         const int2 low = pixel - radius;
         const int2 high = pixel + radius;
@@ -48,35 +56,60 @@ float2 SmoothFormSlope(int2 pixel, int2 limit, float center, float inverseCenter
             LoadDepth(int2(low.x, high.y), limit), LoadDepth(high, limit));
         const float4 delta = (depth - center) * inverseCenter;
         const float4 step = delta - lastDepth;
-        connected = min(connected, valid * (1.0 - smoothstep(0.0017, 0.0052, abs(step - lastStep))));
-        const float4 confidence = connected * scaleWeights[radius - 1]
-            * (1.0 - smoothstep(0.028, 0.085, abs(delta)));
+        const float4 bend = abs(step - lastStep);
+        connected = min(connected, valid * (1.0 - smoothstep(0.0017, 0.0052, bend)));
+        const float4 confidence = connected * (1.0 - smoothstep(0.028, 0.085, abs(delta)));
         lastDepth = delta;
         lastStep = step;
 
         // Both ends must belong to the receiving surface. The local slope
         // remains available for thin geometry with no reliable wide pair.
-        const float2 horizontal = min(confidence.xz, confidence.yw);
-        const float2 vertical = min(confidence.xy, confidence.zw);
         const float inverseSpan = 0.5 / radius;
         const float2 rowCorrection = (delta.yw - delta.xz) * inverseSpan - localSlope.x;
         const float2 columnCorrection = (delta.zw - delta.xy) * inverseSpan - localSlope.y;
-        correction += float2(dot(horizontal, rowCorrection), dot(vertical, columnCorrection));
-        fullWeight += 2.0 * scaleWeights[radius - 1];
+        if (radius <= nearRadius)
+        {
+            const float weight = scaleWeights[radius - 1];
+            const float2 horizontal = min(confidence.xz, confidence.yw);
+            const float2 vertical = min(confidence.xy, confidence.zw);
+            correction += weight * float2(dot(horizontal, rowCorrection), dot(vertical, columnCorrection));
+            fullWeight += 2.0 * weight;
+        }
+
+        if (outerRings > 0)
+        {
+            // The wide fit needs all four paths. Scale its bend cutoff to
+            // projected ray spacing so the same crease is rejected at higher resolutions.
+            const float maxBend = max(max(bend.x, bend.y), max(bend.z, bend.w));
+            gentleSurface = min(gentleSurface, 1.0 - smoothstep(0.35, 0.95, maxBend / raySpacing));
+            if (radius >= nearRadius && (gentleSurface <= 0.0 || any(connected <= 0.0)))
+                break;
+
+            if (radius > nearRadius)
+            {
+                const float coverage = min(min(confidence.x, confidence.y), min(confidence.z, confidence.w));
+                const float weight = (1.0 - falloff * (radius - nearRadius - 1)) * coverage * gentleSurface;
+                outerCorrection += 0.5 * weight * float2(rowCorrection.x + rowCorrection.y,
+                                                         columnCorrection.x + columnCorrection.y);
+                outerCoverage += weight;
+            }
+        }
     }
 
-    // Keep the original tangent as the prior for missing coverage. This
-    // prevents one surviving diagonal from dominating next to a silhouette.
-    return localSlope + correction / fullWeight;
+    // Rejected wide rings leave the near estimate in place. Normalizing by
+    // the entire window keeps one surviving ring from shifting an edge.
+    const float2 nearCorrection = correction / fullWeight;
+    const float outerMix = 0.83 * saturate(0.25 * outerRings);
+    return localSlope + nearCorrection
+        + outerMix * (outerCorrection - outerCoverage * nearCorrection) / max(outerWeight, 1.0);
 }
 
 float FormLighting(int2 pixel, int2 limit, float2 dimensions, float center, float inverseCenter, float2 slope, float3 strength)
 {
-    const float2 derivative = SmoothFormSlope(pixel, limit, center, inverseCenter, slope);
-
     // Approximate the camera's ray spacing. Inverse depth is affine on a
     // perspective plane, so account for the pixel's distance from screen center.
     const float pixelRaySpacing = 1.16 / dimensions.y;
+    const float2 derivative = SmoothFormSlope(pixel, limit, center, inverseCenter, slope, pixelRaySpacing);
     const float forward = 1.0 - dot(pixel + 0.5 - 0.5 * dimensions, derivative);
     const float3 normal = normalize(float3(-derivative / pixelRaySpacing, max(forward, 0.03)));
     // The captured TAA inputs store the scene bottom-up. Positive Y points up on screen.
